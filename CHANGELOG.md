@@ -9,6 +9,12 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### CI
+
+- Los tres jobs (`test`, `test-mariadb` y `secretos`) piden el runner propio del Xeon cuando
+  `vars.RUNNER_CI` es `xeon`, con la misma expresión que usa el resto del ecosistema, y caen a
+  `ubuntu-latest` en el resto de los casos. Nada de esto le llega a quien instala el paquete.
+
 ## [1.24.1] - 2026-11-22
 
 ### Corregido
