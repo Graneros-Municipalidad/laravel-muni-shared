@@ -124,6 +124,21 @@ it('--check da 1 si el archivo no existe y 2 si se combina con --escribir', func
     expect(Artisan::call('privacidad:registro', ['--check' => true, '--escribir' => true]))->toBe(2);
 });
 
+it('--escribir no trunca un archivo que no se puede leer', function () {
+    // Un archivo ilegible (permisos mal puestos, unidad de red caída) no es
+    // un documento vacío: si el comando lo tratara como tal, dejaría el
+    // registro del sistema en blanco. Sale con error y no toca el archivo.
+    file_put_contents($this->ruta, "contenido que no se puede perder\n");
+    chmod($this->ruta, 0000);
+
+    expect(Artisan::call('privacidad:registro', ['--escribir' => true]))->toBe(1)
+        ->and(Artisan::output())->toContain('No se pudo leer');
+
+    chmod($this->ruta, 0600);
+
+    expect(file_get_contents($this->ruta))->toBe("contenido que no se puede perder\n");
+});
+
 it('falla con 2 si el sistema no está configurado', function () {
     config(['privacidad.sistema' => '']);
 

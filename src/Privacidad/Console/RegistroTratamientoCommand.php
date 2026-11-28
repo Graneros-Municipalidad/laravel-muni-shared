@@ -93,7 +93,18 @@ class RegistroTratamientoCommand extends Command
 
             $contenido = $generador->plantilla();
         } else {
-            $existente = (string) file_get_contents($ruta);
+            $existente = @file_get_contents($ruta);
+
+            // Un archivo que no se puede leer NO se sobreescribe con un
+            // contenido vacío: se sale con error. Perder el registro de un
+            // sistema entero por un permiso mal puesto sería el peor
+            // resultado posible de un comando que solo escribe un borrador.
+            if ($existente === false) {
+                $this->error('No se pudo leer '.GeneradorDeRegistro::rutaRelativa($ruta).'.');
+
+                return self::FAILURE;
+            }
+
             $faltantes = $generador->faltantes($existente);
             $contenido = $generador->fusionar($existente);
 
@@ -126,7 +137,15 @@ class RegistroTratamientoCommand extends Command
             return self::FAILURE;
         }
 
-        $desactualizados = $generador->desactualizados((string) file_get_contents($ruta));
+        $existente = @file_get_contents($ruta);
+
+        if ($existente === false) {
+            $this->error('No se pudo leer '.GeneradorDeRegistro::rutaRelativa($ruta).'.');
+
+            return self::FAILURE;
+        }
+
+        $desactualizados = $generador->desactualizados($existente);
 
         if ($desactualizados !== []) {
             $this->error('El registro está desactualizado en los bloques: '.implode(', ', $desactualizados).'.');
