@@ -9,6 +9,20 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- **`privacidad:registro`**: genera el borrador del registro de actividades de tratamiento desde el
+  código —los modelos del sistema, la tabla `privacidad_finalidades` y los `prune` programados en
+  `routes/console.php`— y lo deja en `docs/registro-tratamiento.md`. Lo que el código no puede
+  deducir, no lo inventa: responsable, titulares, destinatarios, transferencias, plazos legales y
+  justificación de datos sensibles salen con `POR COMPLETAR POR EL RESPONSABLE`, y el documento no
+  cita artículos de la ley (remite a verificar contra el texto vigente). Los bloques generados van
+  entre marcadores `<!-- auto:... -->`: `--escribir` regenera lo automático y conserva byte a byte
+  el texto que escribió una persona, y `--check` sale con 1 si esos bloques quedaron viejos (para
+  correrlo en CI). Config nueva, toda opcional: `privacidad.registro.ruta` (por omisión
+  `docs/registro-tratamiento.md`), `privacidad.registro.modelos` (por omisión `app/Models`) y
+  `privacidad.registro.consola` (por omisión `routes/console.php`).
+
 ## [1.26.0] - 2026-11-23
 
 Menor: sin migraciones ni configuración nueva.
