@@ -734,11 +734,27 @@ detalle y el resto de los huecos abiertos están en
 ```bash
 php artisan privacidad:rat                        # el RAT en tabla
 php artisan privacidad:rat --json                 # el RAT para adjuntar
+php artisan privacidad:registro                   # el borrador del registro, por pantalla
+php artisan privacidad:registro --escribir        # lo deja en docs/registro-tratamiento.md
+php artisan privacidad:registro --check           # sale 1 si los bloques generados quedaron viejos
 php artisan privacidad:aplicar-retencion          # simulación
 php artisan privacidad:aplicar-retencion --ejecutar
 php artisan privacidad:cifrar-texto-libre         # simulación
 php artisan privacidad:cifrar-texto-libre --ejecutar
 ```
+
+`privacidad:registro` arma el borrador del registro de actividades de
+tratamiento desde el código —los modelos del sistema, la tabla
+`privacidad_finalidades` y los `prune` programados en `routes/console.php`— y
+deja en manos de una persona lo que el código no puede deducir: responsable,
+titulares, destinatarios, transferencias, plazos legales y justificación de
+datos sensibles salen con `POR COMPLETAR POR EL RESPONSABLE`. El documento no
+cita artículos de la ley: remite a verificar contra el texto vigente. Lo
+generado va entre marcadores `<!-- auto:... -->`, así que `--escribir` regenera
+lo automático y conserva byte a byte el texto que escribió una persona;
+`--check` sirve para correrlo en CI. Las rutas que se mencionan son relativas
+a la raíz del sistema y el documento nunca lleva valores de datos: solo
+nombres de clases, tablas y columnas.
 
 `--ejecutar` toma un candado (`Cache::lock`) y falla con código distinto de cero
 si ya hay otra corrida en curso. La simulación no lo toma: siempre se puede
