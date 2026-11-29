@@ -159,7 +159,6 @@ php artisan correo:configurar
 php artisan correo:probar
 php artisan env:clean-data
 php artisan privacidad:rat [--json]
-php artisan privacidad:registro [--escribir] [--check]
 php artisan privacidad:diagnostico
 php artisan privacidad:aplicar-retencion [--ejecutar]
 php artisan privacidad:cifrar-texto-libre [--ejecutar]
