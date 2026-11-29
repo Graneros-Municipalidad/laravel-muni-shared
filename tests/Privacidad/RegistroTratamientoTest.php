@@ -300,3 +300,14 @@ it('las medidas técnicas citan evidencia y no valores de configuración', funct
         ->not->toContain('clave-que-no-debe-salir')
         ->not->toContain('03:00');
 });
+
+it('cuenta en la evidencia solo los modelos que cifran algo', function () {
+    // En el directorio de fixtures hay dos modelos: `Ciudadano` cifra dos
+    // columnas y `Solicitud` no cifra ninguna. La evidencia dice en cuántos
+    // modelos hay cifrado en reposo, no cuántos modelos hay en el sistema.
+    $s = seccion(documento(), 8);
+
+    expect($s)
+        ->toContain('2 columnas cifradas en 1 modelo')
+        ->not->toContain('2 columnas cifradas en 2 modelos');
+});

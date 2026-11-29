@@ -341,22 +341,31 @@ final class GeneradorDeRegistro
     private function bloqueMedidas(): string
     {
         $cifradas = 0;
-        $modelos = 0;
+        $modelosConCifrado = 0;
 
         foreach ($this->modelos() as $modelo) {
-            $modelos++;
+            $cifradasDelModelo = 0;
 
             foreach ($modelo->columnas as $columna) {
                 if ($columna->cifrada) {
                     $cifradas++;
+                    $cifradasDelModelo++;
                 }
+            }
+
+            // Los modelos que se cuentan son los que CIFRAN: la evidencia
+            // dice en cuántos modelos hay cifrado en reposo. Contar todos los
+            // modelos del sistema daba un número que no se podía leer
+            // ("1 columnas cifradas en 10 modelos") y no probaba nada.
+            if ($cifradasDelModelo > 0) {
+                $modelosConCifrado++;
             }
         }
 
         $lineas = ['| Medida | Evidencia |', '| --- | --- |'];
 
         $lineas[] = '| Cifrado en reposo de columnas | '.($cifradas > 0
-            ? $cifradas.' columnas cifradas en '.$modelos.' modelos'
+            ? $cifradas.' columnas cifradas en '.$modelosConCifrado.' modelos'
             : 'sin evidencia detectada').' |';
 
         $lineas[] = '| Respaldo cifrado | '.(trim((string) config('backup.backup.password', '')) !== ''
