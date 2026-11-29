@@ -48,6 +48,21 @@ function documento(): string
     return Artisan::output();
 }
 
+/**
+ * La celda de una columna de la fila de una finalidad.
+ *
+ * Las columnas van en el orden de la tabla: 1 código, 2 nombre, 3 base de
+ * licitud, 4 norma habilitante.
+ */
+function celdaDeFinalidad(string $doc, string $codigo, int $columna): string
+{
+    preg_match('/^\| '.preg_quote($codigo, '/').' \|.*$/m', $doc, $m);
+
+    $celdas = array_map('trim', explode('|', $m[0] ?? ''));
+
+    return $celdas[$columna] ?? '';
+}
+
 it('marca un campo rut con EncryptedSeguro como identificación sugerida y cifrada', function () {
     $doc = documento();
 
@@ -85,6 +100,66 @@ it('lleva el encabezado fijo y la nota de verificación en cada sección, sin ci
     }
 
     expect($doc)->not->toMatch('/\bart(ículo|\.)\s*\d/iu');
+});
+
+it('sustituye por pendiente una norma habilitante que cita un artículo', function () {
+    // La norma viene de la tabla de finalidades y nadie la revisa al
+    // guardarla: puede traer una cita de artículo. El documento no puede
+    // citarla (un número de artículo en un borrador técnico queda viejo sin
+    // avisar), así que la celda entera pasa a pendiente.
+    Finalidad::create([
+        'sistema' => 'discapacidad',
+        'codigo' => 'gestion_documentos',
+        'nombre' => 'Gestión de documentos',
+        'base_licitud' => BaseLicitud::FuncionLegal,
+        'norma_habilitante' => 'Ley de prueba, art. 1',
+        'plazo_retencion_meses' => 24,
+    ]);
+
+    $doc = documento();
+
+    expect($doc)
+        ->not->toMatch('/\bart(ículo|\.)\s*\d/iu')
+        ->not->toContain('Ley de prueba')
+        ->and(celdaDeFinalidad($doc, 'gestion_documentos', 4))->toBe('**'.PENDIENTE.'**');
+});
+
+it('sustituye por pendiente una norma habilitante que cita un artículo escrito', function () {
+    Finalidad::create([
+        'sistema' => 'discapacidad',
+        'codigo' => 'gestion_certificados',
+        'nombre' => 'Gestión de certificados',
+        'base_licitud' => BaseLicitud::FuncionLegal,
+        'norma_habilitante' => 'Ley de prueba, artículo 1',
+        'plazo_retencion_meses' => 24,
+    ]);
+
+    $doc = documento();
+
+    expect($doc)
+        ->not->toMatch('/\bart(ículo|\.)\s*\d/iu')
+        ->not->toContain('Ley de prueba')
+        ->and(celdaDeFinalidad($doc, 'gestion_certificados', 4))->toBe('**'.PENDIENTE.'**');
+});
+
+it('sustituye por pendiente el nombre de una finalidad que cita un artículo', function () {
+    // El nombre de la finalidad lo escribe una persona y también puede
+    // traer la cita: la regla es la misma para todo el texto que llega de
+    // la tabla de finalidades.
+    Finalidad::create([
+        'sistema' => 'discapacidad',
+        'codigo' => 'tramites',
+        'nombre' => 'Trámites del art. 2 de la ley',
+        'base_licitud' => BaseLicitud::FuncionLegal,
+        'norma_habilitante' => 'Ley 20.422',
+        'plazo_retencion_meses' => 24,
+    ]);
+
+    $doc = documento();
+
+    expect($doc)
+        ->not->toMatch('/\bart(ículo|\.)\s*\d/iu')
+        ->and(celdaDeFinalidad($doc, 'tramites', 2))->toBe('**'.PENDIENTE.'**');
 });
 
 it('el texto humano sobrevive a --escribir y los bloques auto se regeneran', function () {

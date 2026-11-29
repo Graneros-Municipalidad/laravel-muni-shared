@@ -48,6 +48,16 @@ final class GeneradorDeRegistro
     private const NOTA = '_Verificar contra el texto vigente._';
 
     /**
+     * Una cita de artículo de la ley.
+     *
+     * El documento no puede citar artículos: un número de artículo en un
+     * borrador técnico queda viejo sin avisar, y el plan lo prohíbe de forma
+     * absoluta. La forma es la que se usa en la ley chilena («art. 5»,
+     * «artículo 5»): «arte» o «parte» no son citas y no se tocan.
+     */
+    private const CITA_DE_ARTICULO = '/\bart(ículo|\.)\s*\d/iu';
+
+    /**
      * @param  array<string, mixed>  $rat  el JSON de `privacidad:rat --json`
      */
     public function __construct(
@@ -281,8 +291,8 @@ final class GeneradorDeRegistro
             }
 
             $lineas[] = '| '.implode(' | ', [
-                $this->celda((string) ($finalidad['codigo'] ?? '')),
-                $this->celda((string) ($finalidad['nombre'] ?? '')),
+                $this->celda($this->sinCitaDeArticulo((string) ($finalidad['codigo'] ?? ''))),
+                $this->celda($this->sinCitaDeArticulo((string) ($finalidad['nombre'] ?? ''))),
                 $this->celda($this->baseDeLicitud($finalidad)),
                 $this->celda($this->normaHabilitante($finalidad)),
                 $this->celda($this->categorias($finalidad)),
@@ -445,7 +455,7 @@ final class GeneradorDeRegistro
     {
         $valor = (string) ($finalidad['base_licitud'] ?? '');
 
-        return BaseLicitud::tryFrom($valor)?->etiqueta() ?? $valor;
+        return BaseLicitud::tryFrom($valor)?->etiqueta() ?? $this->sinCitaDeArticulo($valor);
     }
 
     /**
@@ -455,7 +465,21 @@ final class GeneradorDeRegistro
     {
         $norma = trim((string) ($finalidad['norma_habilitante'] ?? ''));
 
-        return $norma === '' ? $this->pendiente() : $norma;
+        return $norma === '' ? $this->pendiente() : $this->sinCitaDeArticulo($norma);
+    }
+
+    /**
+     * El texto de una celda, sin citas de artículos.
+     *
+     * Si el texto trae la cita, la celda entera pasa a pendiente: es
+     * preferible un hueco honesto a una cita que nadie verificó. El texto
+     * llega de la tabla de finalidades, donde nadie lo revisa al guardarlo.
+     */
+    private function sinCitaDeArticulo(string $valor): string
+    {
+        return preg_match(self::CITA_DE_ARTICULO, $valor) === 1
+            ? $this->pendiente()
+            : $valor;
     }
 
     /**
