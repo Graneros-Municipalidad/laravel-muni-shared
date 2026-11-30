@@ -26,6 +26,10 @@ use Illuminate\Database\Eloquent\Model;
  * Quien lo implemente tiene dos obligaciones que el módulo no puede imponer por
  * código: exigir un mínimo de caracteres y acotar los resultados. Este buscador
  * es la superficie por donde se puede ENUMERAR el padrón de un municipio.
+ *
+ * Para decirle al funcionario por qué datos se busca, el buscador puede
+ * implementar además {@see DescribeComoSeBusca}. No es parte de este contrato
+ * para no romper a quien ya lo implementa.
  */
 interface BuscaTitulares
 {

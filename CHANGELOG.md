@@ -9,6 +9,24 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+Se publicará como **1.27.0** (menor): sin migraciones ni configuración nueva.
+
+### Añadido
+
+- `Muni\Shared\Privacidad\Contratos\DescribeComoSeBusca` con `comoSeBusca(): string`: interfaz OPCIONAL para
+  que el buscador de titulares de un sistema diga por qué datos se busca (p. ej. «Busca por RUT o por nombre.»).
+  `BuscaTitulares` no cambia: un buscador que no la implemente sigue siendo válido. `laravel-muni-ui` la usa para
+  el texto de ayuda del selector de titular del alta ARCOP, que hasta ahora llamaba a un método que el contrato
+  no declaraba (500 con un buscador que cumplía el contrato al pie de la letra).
+
+### Qué hacer al subir
+
+- Si el buscador de tu sistema ya define `comoSeBusca()` (lo exigía la interfaz original de muni-ui; hoy
+  discapacidad y seguridad), agrégale `implements DescribeComoSeBusca`. El alias deprecado
+  `Muni\Ui\Filament\Privacidad\Contratos\BuscaTitulares` es una interfaz vacía: implementarlo NO cuenta como
+  declarar la ayuda. muni-ui 0.23.1 respeta todavía el método sin la interfaz, como transición; desde muni-ui
+  0.24.0 el alta mostrará el texto por defecto si falta el `implements`.
+
 ## [1.26.0] - 2026-11-23
 
 Menor: sin migraciones ni configuración nueva.

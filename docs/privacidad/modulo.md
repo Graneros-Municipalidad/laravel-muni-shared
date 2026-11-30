@@ -43,6 +43,15 @@ El contrato `BuscaTitulares` también vive acá
 podía implementar. En `muni-ui` queda un alias deprecado que lo extiende, así que
 un adoptante que ya lo implementaba no se rompe.
 
+Para que el formulario de recepción le diga al funcionario por qué datos se busca,
+el buscador puede implementar además `DescribeComoSeBusca` (`comoSeBusca(): string`,
+desde v1.27.0). Es opcional a propósito: va aparte de `BuscaTitulares` para que
+agregarla no rompa a quien ya implementa el contrato. Sin ella, el panel muestra
+un texto por defecto. Un buscador que ya tenía `comoSeBusca()` (lo exigía la
+interfaz original de muni-ui) tiene que agregar el `implements`: el alias
+deprecado de muni-ui no lo incluye, y desde muni-ui 0.24.0 el método solo no
+basta.
+
 Quien implemente el buscador tiene dos obligaciones que el módulo no puede
 imponer por código: **mínimo de caracteres y resultados acotados**. Ese buscador
 es la superficie por donde se puede enumerar el padrón de un municipio.
