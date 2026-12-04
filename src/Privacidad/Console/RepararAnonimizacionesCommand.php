@@ -4,6 +4,8 @@ namespace Muni\Shared\Privacidad\Console;
 
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Cache\Factory as Cache;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -36,6 +38,11 @@ use Muni\Shared\Privacidad\InmutabilidadEnBaseDeDatos;
  * cuenta, y es idempotente —una segunda corrida no encuentra nada—. La salida
  * son solo conteos: una referencia o un id en el log del despliegue sería
  * justo el enlace que esto existe para cortar.
+ *
+ * `--ejecutar` toma un candado, como `privacidad:cifrar-texto-libre`: mientras
+ * repara, el trigger de inmutabilidad de la bitácora está quitado, y dos
+ * corridas a la vez podrían volver a ponerlo una mientras la otra todavía lo
+ * necesita quitado, o dejar la bitácora sin guardia más tiempo del necesario.
  */
 class RepararAnonimizacionesCommand extends Command
 {
@@ -43,17 +50,49 @@ class RepararAnonimizacionesCommand extends Command
 
     protected $description = 'Saca del grupo las evidencias de anonimización con referencia filtrada y trunca al día las marcas finas de lo agrupado';
 
+    /** Nombre del candado que impide dos corridas `--ejecutar` a la vez. */
+    public const CANDADO = 'privacidad:reparar-anonimizaciones';
+
+    /** Vencimiento del candado: libera solo si el proceso muere sin soltarlo. */
+    private const CANDADO_SEGUNDOS = 3600;
+
     /** @var list<string> */
     private const EVIDENCIAS = ['retencion.aplicada', 'supresion.aplicada'];
 
-    public function handle(Bitacora $bitacora): int
+    public function handle(Bitacora $bitacora, Cache $cache): int
     {
         $ejecutar = (bool) $this->option('ejecutar');
 
         if (! $ejecutar) {
             $this->warn('Modo simulación: no se modificará ninguna fila. Usar --ejecutar para reparar.');
+
+            return $this->reparar($bitacora, ejecutar: false);
         }
 
+        // Candado solo en el camino que escribe: la simulación no quita el
+        // guardia y siempre se puede mirar. Se toma ANTES de contar, para que
+        // lo contado sea lo que se aplica. `store()` devuelve el Repository,
+        // que NO es LockProvider: quien sabe de candados es el store de abajo.
+        $store = $cache->store()->getStore();
+        $candado = $store instanceof LockProvider
+            ? $store->lock(self::CANDADO, self::CANDADO_SEGUNDOS)
+            : null;
+
+        if ($candado !== null && ! $candado->get()) {
+            $this->error('Ya hay una reparación en curso.');
+
+            return self::FAILURE;
+        }
+
+        try {
+            return $this->reparar($bitacora, ejecutar: true);
+        } finally {
+            $candado?->release();
+        }
+    }
+
+    private function reparar(Bitacora $bitacora, bool $ejecutar): int
+    {
         $fronteras = $this->fronteras();
         $aSoltar = $this->filasQueSalenDeSuGrupo($fronteras);
         $aTruncar = $this->marcasFinas($fronteras);

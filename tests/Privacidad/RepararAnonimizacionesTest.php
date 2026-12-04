@@ -1,8 +1,10 @@
 <?php
 
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Muni\Shared\Privacidad\Console\RepararAnonimizacionesCommand;
 use Muni\Shared\Privacidad\InmutabilidadEnBaseDeDatos;
 use Muni\Shared\Privacidad\Modelos\EntradaBitacora;
 use Muni\Shared\Tests\TestCase;
@@ -142,4 +144,62 @@ it('es idempotente: una segunda corrida no encuentra nada y no deja otra constan
         ->assertSuccessful();
 
     expect(EntradaBitacora::where('evento', 'privacidad.anonimizaciones_reparadas')->count())->toBe(1);
+});
+
+it('si falla a mitad de camino no deja nada a medias y el guardia vuelve a quedar puesto', function () {
+    // La constancia es lo último que se escribe dentro de la transacción: si
+    // falla ahí, lo ya soltado y truncado tiene que volver atrás, y el trigger
+    // tiene que quedar puesto aunque el comando reviente.
+    EntradaBitacora::creating(function (EntradaBitacora $entrada) {
+        if ($entrada->evento === 'privacidad.anonimizaciones_reparadas') {
+            throw new RuntimeException('Falla simulada al dejar la constancia.');
+        }
+    });
+
+    expect(fn () => $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->run())
+        ->toThrow(RuntimeException::class);
+
+    expect(DB::table('privacidad_bitacora')->where('evento', 'retencion.aplicada')->value('titular_ref'))->toBe($this->r);
+
+    foreach (DB::table('privacidad_bitacora')->where('titular_ref', $this->r)->where('evento', '!=', 'retencion.aplicada')->get() as $fila) {
+        expect($fila->updated_at)->toBe('2026-11-01 14:23:05');
+    }
+
+    $solicitud = DB::table('privacidad_solicitudes')->where('titular_ref', $this->r)->sole();
+    expect($solicitud->resuelta_en)->toBe('2026-11-01 14:23:05')
+        ->and($solicitud->updated_at)->toBe('2026-11-01 14:23:05');
+
+    expect(EntradaBitacora::where('evento', 'privacidad.anonimizaciones_reparadas')->count())->toBe(0);
+
+    if (InmutabilidadEnBaseDeDatos::soporta(DB::connection()->getDriverName())) {
+        expect(fn () => DB::table('privacidad_bitacora')->where('titular_ref', $this->r)->update(['titular_ref' => null]))
+            ->toThrow(QueryException::class);
+    }
+});
+
+it('con el candado tomado por otra corrida no ejecuta, lo dice y no cambia nada', function () {
+    $antes = ($this->volcado)();
+
+    expect(Cache::lock(RepararAnonimizacionesCommand::CANDADO, 60, 'otra-corrida')->get())->toBeTrue();
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('Ya hay una reparación en curso.')
+        ->doesntExpectOutputToContain('Aplicado.')
+        ->assertFailed();
+
+    expect(($this->volcado)())->toBe($antes);
+});
+
+it('la simulación no toma el candado: siempre se puede mirar', function () {
+    expect(Cache::lock(RepararAnonimizacionesCommand::CANDADO, 60, 'otra-corrida')->get())->toBeTrue();
+
+    $this->artisan('privacidad:reparar-anonimizaciones')
+        ->expectsOutputToContain('Evidencias con referencia filtrada: 1')
+        ->assertSuccessful();
+});
+
+it('el candado se suelta al terminar la corrida', function () {
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    expect(Cache::lock(RepararAnonimizacionesCommand::CANDADO, 60, 'otra-corrida')->get())->toBeTrue();
 });
