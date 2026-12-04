@@ -332,7 +332,7 @@ it('sin propagador enlazado la evidencia dice que no correspondía propagar, no 
         ->and($datos['propagacion']['motivo'])->toContain('no enlazó');
 });
 
-it('un sistema con maestro que decide no hablarle deja escrito su motivo', function () {
+it('un sistema con maestro que decide no hablarle deja su motivo sin RUN', function () {
     // El hueco que el tercer estado vino a cerrar, del lado de la
     // rectificación: el sistema SÍ es modelo de lectura del maestro, y en
     // tiempo de ejecución decide no contactarlo. Antes solo podía decirlo
@@ -341,7 +341,9 @@ it('un sistema con maestro que decide no hablarle deja escrito su motivo', funct
     {
         public function propagar(Model $titular, array $cambios): ResultadoDePropagacion
         {
-            return ResultadoDePropagacion::noCorrespondia('El titular no está dado de alta en el maestro de personas.');
+            return ResultadoDePropagacion::noCorrespondia(
+                'El titular con RUT 12.345.678-5 no está dado de alta en el maestro de personas.',
+            );
         }
     });
 
@@ -353,6 +355,10 @@ it('un sistema con maestro que decide no hablarle deja escrito su motivo', funct
         ->and(EntradaBitacora::where('evento', 'rectificacion.aplicada')->sole()->datos['propagacion'])
         ->toBe([
             'estado' => 'no_correspondia',
-            'motivo' => 'El titular no está dado de alta en el maestro de personas.',
+            'motivo' => 'El titular con RUT [RUN] no está dado de alta en el maestro de personas.',
         ]);
+
+    $datos = EntradaBitacora::where('evento', 'rectificacion.aplicada')->sole()->datos;
+
+    expect(json_encode($datos, JSON_THROW_ON_ERROR))->not->toContain('12.345.678-5');
 });

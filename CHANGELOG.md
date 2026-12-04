@@ -9,7 +9,21 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-Se publicará como **1.27.2** (parche): sin migraciones ni configuración nueva.
+Se publicará como **1.27.3** (parche).
+
+### Cambiado
+
+- `RegistroDeEvidencia::registrar` lanza `RunEnLaBitacora` si los datos traen un RUN (forma 12.345.678-5 o 12345678-5) o una clave run/rut/run_hash/numero_documento/cedula con valor.
+
+### Corregido
+
+- El motivo del maestro se enmascara.
+
+### Al actualizar
+
+- Subir a 1.27.3 DESPUÉS de fusionar el arreglo de la acreditación de edad (seguridad-graneros #396, atencionvecino #198): con el formulario viejo, acreditar con un número de cédula lanzaría la excepción.
+
+## [1.27.2] - 2026-12-04
 
 ### Corregido
 

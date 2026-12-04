@@ -127,6 +127,9 @@ final readonly class ResultadoDePropagacion
      */
     public function paraEvidencia(): array
     {
-        return ['estado' => $this->estado->value, 'motivo' => $this->motivo];
+        return [
+            'estado' => $this->estado->value,
+            'motivo' => $this->motivo === null ? null : DetectorDeRun::enmascarar($this->motivo),
+        ];
     }
 }
