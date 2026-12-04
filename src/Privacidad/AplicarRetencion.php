@@ -296,8 +296,24 @@ class AplicarRetencion
             // purgar, el archivo ya no está aunque la fila vuelva a su estado
             // anterior.
             return DB::transaction(function () use ($titular, $plazos, $propagacion): ?ResultadoDesvinculacion {
+                // Primera sentencia, a propósito: es la frontera que recibe
+                // desvincular() abajo. Ver el comentario de la evidencia.
+                $instante = now()->startOfSecond();
+
                 $titular->purgarDatosSensibles();
                 $titular->anonimizar();
+
+                // anonimizar() acaba de estampar la hora exacta en la persona, y
+                // esa fila nadie la vuelve a escribir: queda como la llave que
+                // lleva de la persona a lo escrito en este instante. Se deja el
+                // día, que es lo que la retención necesita acreditar. Por
+                // toBase() para que Eloquent no vuelva a estampar updated_at.
+                if ($titular instanceof Model && $titular->usesTimestamps()) {
+                    $titular->newQueryWithoutScopes()
+                        ->whereKey($titular->getKey())
+                        ->toBase()
+                        ->update([$titular->getUpdatedAtColumn() => $instante->copy()->startOfDay()]);
+                }
 
                 // La entrada de evidencia se registra ANTES de desvincular, no
                 // después. Registrarla después dejaría, dentro de la misma
@@ -353,7 +369,7 @@ class AplicarRetencion
                 // Un titular que no es Model no tiene morph con el que buscar sus
                 // filas: no hay barrido y no hay cantidades que agregar.
                 return $titular instanceof Model
-                    ? $this->bitacora->desvincular($titular)
+                    ? $this->bitacora->desvincular($titular, desde: $instante)
                     : null;
             });
         });

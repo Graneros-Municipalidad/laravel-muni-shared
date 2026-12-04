@@ -265,6 +265,13 @@ class Supresiones
             // acaba de suprimir.
             $barrido = SupresionEnCurso::durante(fn (): ResultadoDesvinculacion => DB::transaction(
                 function () use ($solicitud, $titular, $evaluacion, $fundamento, $respuestaPath, $propagacion): ResultadoDesvinculacion {
+                    // Primera sentencia, a propósito: todo lo que se escribe
+                    // desde acá —la resolución, la persona anonimizada, la
+                    // evidencia— nació dentro de la anonimización, y
+                    // desvincular() necesita esta frontera y no la de su
+                    // propia llamada, que puede caer un segundo después.
+                    $instante = now()->startOfSecond();
+
                     // La resolución se sella ANTES del barrido, y no después,
                     // para que el barrido la alcance: el fundamento es la
                     // respuesta escrita al titular y puede llevar su nombre, su
@@ -282,6 +289,17 @@ class Supresiones
                     $titular->purgarDatosSensibles();
                     $titular->anonimizar();
 
+                    // Mismo criterio que en AplicarRetencion: la hora exacta que
+                    // anonimizar() estampa en la persona es la llave hacia lo
+                    // escrito en este instante; queda solo el día. Por toBase()
+                    // para que Eloquent no vuelva a estampar updated_at.
+                    if ($titular->usesTimestamps()) {
+                        $titular->newQueryWithoutScopes()
+                            ->whereKey($titular->getKey())
+                            ->toBase()
+                            ->update([$titular->getUpdatedAtColumn() => $instante->copy()->startOfDay()]);
+                    }
+
                     // Antes de desvincular, para que esta misma entrada quede
                     // barrida. Registrada después, sería una fila con titular_id
                     // vivo al lado de las que dicen titular_ref, en el mismo
@@ -298,7 +316,7 @@ class Supresiones
                         'propagacion' => $propagacion->paraEvidencia(),
                     ], $titular);
 
-                    return $this->bitacora->desvincular($titular);
+                    return $this->bitacora->desvincular($titular, desde: $instante);
                 },
             ));
         } catch (Throwable $e) {
