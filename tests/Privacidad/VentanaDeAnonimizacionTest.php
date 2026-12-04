@@ -54,11 +54,12 @@ describe('desvincular con frontera', function () {
     });
 
     it('desvincular con desde: lo escrito desde ese instante no recibe la referencia aunque el reloj haya cruzado el segundo', function () {
-        $this->travelTo(Carbon::parse('2026-12-04 10:00:00.900'));
+        $base = now()->startOfSecond();
+        $this->travelTo($base->copy()->addMilliseconds(900));
         $desde = now();
         app(RegistroDeEvidencia::class)->registrar('retencion.aplicada', ['finalidad' => 'atencion'], $this->titular);
 
-        $this->travelTo(Carbon::parse('2026-12-04 10:00:01.200'));
+        $this->travelTo($base->copy()->addSecond()->addMilliseconds(200));
         app(Bitacora::class)->desvincular($this->titular, desde: $desde);
 
         expect(EntradaBitacora::where('evento', 'retencion.aplicada')->sole()->titular_ref)->toBeNull()
