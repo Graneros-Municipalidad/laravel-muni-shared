@@ -3,6 +3,7 @@
 namespace Muni\Shared\Privacidad;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Muni\Shared\Privacidad\Contratos\RegistroDeEvidencia;
 use Muni\Shared\Privacidad\Contratos\ResuelveTitularesVencidos;
@@ -294,10 +295,19 @@ class Supresiones
                     // escrito en este instante; queda solo el día. Por toBase()
                     // para que Eloquent no vuelva a estampar updated_at.
                     if ($titular->usesTimestamps()) {
+                        $columnaCreacion = $titular->getCreatedAtColumn();
+                        $valorCreacion = $columnaCreacion === null
+                            ? null
+                            : $titular->newQueryWithoutScopes()
+                                ->whereKey($titular->getKey())
+                                ->toBase()
+                                ->value($columnaCreacion);
+                        $creado = $valorCreacion === null ? null : Carbon::parse((string) $valorCreacion);
+
                         $titular->newQueryWithoutScopes()
                             ->whereKey($titular->getKey())
                             ->toBase()
-                            ->update([$titular->getUpdatedAtColumn() => $instante->copy()->startOfDay()]);
+                            ->update([$titular->getUpdatedAtColumn() => Bitacora::alDiaConPiso($instante, $creado)]);
                     }
 
                     // Antes de desvincular, para que esta misma entrada quede

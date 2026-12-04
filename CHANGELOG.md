@@ -9,7 +9,25 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-Se publicará como **1.27.1** (parche): sin migraciones ni configuración nueva.
+Se publicará como **1.27.2** (parche): sin migraciones ni configuración nueva.
+
+### Corregido
+
+- Las marcas de anonimización tienen piso en `created_at`: una fila creada el mismo día ya no queda con una marca auditable anterior a su propia existencia.
+
+### Seguridad
+
+- La frontera de `desvincular($titular, desde:)` normaliza la zona horaria antes de comparar el binding sin zona, y las marcas `revocado_en`, `levantado_en` y `entregado_en` se truncan al día con techo en `ahora`.
+
+### Qué se rompe al subir
+
+- `revocado_en`, `levantado_en` y `entregado_en`, si la anonimización las escribe, quedan al día con piso en `created_at`. Las fechas futuras y las anteriores a la frontera no cambian.
+
+### Después de actualizar
+
+- Volver a correr `privacidad:reparar-anonimizaciones` en simulación, y con `--ejecutar` si cuenta algo. Ahora respeta el piso.
+
+## [1.27.1] - 2026-12-04
 
 ### Seguridad
 
