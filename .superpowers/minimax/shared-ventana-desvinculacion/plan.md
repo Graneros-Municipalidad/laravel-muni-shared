@@ -158,6 +158,24 @@ Verificación:
 
 Verificación: `bash /home/cesar/.claude/skills/minimax-con-arquitecto-claude/scripts/verificar.sh shared-ventana-desvinculacion 4 'grep -q "privacidad:reparar-anonimizaciones" CHANGELOG.md && grep -q "## \[1.27.0\] - 2026-11-30" CHANGELOG.md && grep -q "1.27.1" CHANGELOG.md'`
 
+## Tarea 5 — Desproteger el trigger: candado y camino de falla probados (agregada tras construir T1-T4, pedido de Brain)
+
+Quitar la protección de inmutabilidad es la operación más delicada del carril. Mientras dura, cualquier escritura concurrente sobre la bitácora queda sin guardia. Hoy el comando (`RepararAnonimizacionesCommand::aplicar`) ya usa `try/finally`, pero no tiene candado ni un test del camino de falla.
+
+- **Candado:** `--ejecutar` toma un candado de cache con el mismo patrón y la misma forma que `CifrarTextoLibreCommand` (`CANDADO`, `CANDADO_SEGUNDOS`, `LockProvider` del store). Si el candado está tomado, sale con código ≠ 0 y el mensaje `Ya hay una reparación en curso.`, sin desproteger nada. La simulación (sin `--ejecutar`) no toma candado.
+- **Tests** en `tests/Privacidad/RepararAnonimizacionesTest.php`, con el mismo estado dañado de la Tarea 3:
+  1. Falla a mitad de camino: se hace fallar la constancia final. Por ejemplo, se liga en el contenedor una `Bitacora` cuyo `registrarConstancia()` lanza `RuntimeException`, o se usa un listener `creating` de `EntradaBitacora` que lanza para el evento `privacidad.anonimizaciones_reparadas`. El comando con `--ejecutar` falla (excepción o código ≠ 0). Después:
+     - la evidencia filtrada **sigue** con su `titular_ref` (rollback: no queda nada a medias);
+     - las marcas siguen con su hora;
+     - no hay entrada `privacidad.anonimizaciones_reparadas`;
+     - **la protección volvió**: si el driver la soporta, un `DB::table('privacidad_bitacora')->where('titular_ref', R)->update(['titular_ref' => null])` posterior lanza `QueryException`.
+  2. Con el candado tomado de antemano (`Cache::lock('<CANDADO>', 60)->get()`), `--ejecutar` sale con código ≠ 0, la salida contiene `Ya hay una reparación en curso.` y no cambia nada.
+- Rojo esperado: el test 2 falla porque no hay candado. El test 1 puede pasar desde el principio porque el `finally` ya existe. Si pasa, se registra igual con el comando verde y el constructor lo deja dicho en su informe: es un test de regresión del `finally`, no un rojo de TDD.
+
+Verificación:
+- `bash /home/cesar/.claude/skills/minimax-con-arquitecto-claude/scripts/verificar.sh shared-ventana-desvinculacion 5 --rojo './vendor/bin/pest tests/Privacidad/RepararAnonimizacionesTest.php --filter="candado"'`
+- `bash /home/cesar/.claude/skills/minimax-con-arquitecto-claude/scripts/verificar.sh shared-ventana-desvinculacion 5 './vendor/bin/pest tests/Privacidad/RepararAnonimizacionesTest.php'`
+
 ## Verificación final
 
 - `bash /home/cesar/.claude/skills/minimax-con-arquitecto-claude/scripts/verificar.sh shared-ventana-desvinculacion final './vendor/bin/pest'`
