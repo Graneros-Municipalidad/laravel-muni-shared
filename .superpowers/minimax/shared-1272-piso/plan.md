@@ -1,5 +1,7 @@
 # Plan: laravel-muni-shared 1.27.2: piso en created_at, zona horaria de la frontera y más marcas finas
 
+## Datos de cliente: no
+
 ## Objetivo
 Cerrar las diferencias que encontró la comparación con el arreglo hermano de Hefesto (hefesto-laravel-shared, develop 5b04b40e), sobre la 1.27.1 (develop b306648).
 
