@@ -4,6 +4,7 @@ namespace Muni\Shared\Privacidad;
 
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Muni\Shared\Privacidad\Contratos\RegistroDeEvidencia;
@@ -309,10 +310,19 @@ class AplicarRetencion
                 // día, que es lo que la retención necesita acreditar. Por
                 // toBase() para que Eloquent no vuelva a estampar updated_at.
                 if ($titular instanceof Model && $titular->usesTimestamps()) {
+                    $columnaCreacion = $titular->getCreatedAtColumn();
+                    $valorCreacion = $columnaCreacion === null
+                        ? null
+                        : $titular->newQueryWithoutScopes()
+                            ->whereKey($titular->getKey())
+                            ->toBase()
+                            ->value($columnaCreacion);
+                    $creado = $valorCreacion === null ? null : Carbon::parse((string) $valorCreacion);
+
                     $titular->newQueryWithoutScopes()
                         ->whereKey($titular->getKey())
                         ->toBase()
-                        ->update([$titular->getUpdatedAtColumn() => $instante->copy()->startOfDay()]);
+                        ->update([$titular->getUpdatedAtColumn() => Bitacora::alDiaConPiso($instante, $creado)]);
                 }
 
                 // La entrada de evidencia se registra ANTES de desvincular, no

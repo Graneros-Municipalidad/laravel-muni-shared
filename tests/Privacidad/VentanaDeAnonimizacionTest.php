@@ -18,6 +18,47 @@ use Muni\Shared\Privacidad\SupresionSoloLocal;
 use Muni\Shared\Privacidad\TipoDeSolicitud;
 use Muni\Shared\Tests\Privacidad\Fixtures\PersonaDePrueba;
 
+describe('alDiaConPiso', function () {
+    it('conserva el created_at de la misma fila sin mutar los argumentos', function () {
+        $casos = [
+            [
+                Carbon::parse('2026-12-04 13:37:21'),
+                Carbon::parse('2026-12-04 09:40:10'),
+                '2026-12-04 09:40:10',
+            ],
+            [
+                Carbon::parse('2026-12-04 13:37:21'),
+                Carbon::parse('2026-12-03 23:59:59'),
+                '2026-12-04 00:00:00',
+            ],
+            [
+                Carbon::parse('2026-12-04 13:37:21'),
+                null,
+                '2026-12-04 00:00:00',
+            ],
+            [
+                Carbon::parse('2026-12-04 00:00:00'),
+                Carbon::parse('2026-12-04 09:40:10'),
+                '2026-12-04 09:40:10',
+            ],
+            [
+                Carbon::parse('2026-12-04 13:37:21'),
+                Carbon::parse('2026-12-05 09:40:10'),
+                '2026-12-04 13:37:21',
+            ],
+        ];
+
+        foreach ($casos as [$marca, $creado, $esperado]) {
+            $marcaOriginal = $marca->copy();
+            $creadoOriginal = $creado?->copy();
+
+            expect(Bitacora::alDiaConPiso($marca, $creado)->format('Y-m-d H:i:s'))->toBe($esperado)
+                ->and($marca)->toEqual($marcaOriginal)
+                ->and($creado)->toEqual($creadoOriginal);
+        }
+    });
+});
+
 /**
  * La frontera de la anonimización se fijaba DENTRO de desvincular(), o sea
  * después de anonimizar() y de registrar la evidencia. Si entre una cosa y la
@@ -118,7 +159,10 @@ function sinMarcasFinasEnLoAgrupado(CarbonInterface $diaDeLaAnonimizacion): void
                     continue;
                 }
                 $marca = Carbon::parse($valor);
-                expect($marca->lt($diaDeLaAnonimizacion->copy()->startOfDay()) || $marca->format('H:i:s') === '00:00:00')
+                $creado = $fila->created_at === null ? null : Carbon::parse($fila->created_at);
+                expect($marca->lt($diaDeLaAnonimizacion->copy()->startOfDay())
+                    || $marca->format('H:i:s') === '00:00:00'
+                    || $marca->equalTo($creado))
                     ->toBeTrue("{$tabla}.{$columna} conserva la hora {$valor} en una fila agrupada");
             }
         }
@@ -197,6 +241,22 @@ describe('retención', function () {
                 ->and($persona->fresh()->updated_at->format('H:i:s'))->toBe('00:00:00');
         }
     });
+
+    it('la persona creada el mismo día conserva su created_at en updated_at', function () {
+        $this->travelTo(today()->setTime(9, 15, 0));
+        $titular = PersonaDePrueba::create([
+            'nombre' => 'Titular del mismo día',
+            'documento' => '44.444.444-4',
+            'diagnostico' => 'dato sensible de salud',
+            'tratamiento_iniciado_en' => now()->subYears(6),
+            'fecha_nacimiento' => now()->subYears(40)->toDateString(),
+        ]);
+
+        $this->travelTo(today()->setTime(13, 37, 21));
+        app(AplicarRetencion::class)->ejecutar(simulacion: false);
+
+        expect($titular->fresh()->updated_at->format('Y-m-d H:i:s'))->toBe(today()->setTime(9, 15, 0)->format('Y-m-d H:i:s'));
+    });
 });
 
 describe('supresión', function () {
@@ -263,5 +323,36 @@ describe('supresión', function () {
         $persona = $this->titular->fresh();
         expect($persona->nombre)->toBe('ANONIMIZADO')
             ->and($persona->updated_at->format('H:i:s'))->toBe('00:00:00');
+    });
+
+    it('la solicitud y la persona creadas el mismo día conservan sus marcas de origen', function () {
+        $this->travelTo(today()->setTime(9, 15, 0));
+        $titular = PersonaDePrueba::create([
+            'nombre' => 'Titular del mismo día',
+            'documento' => '44.444.444-4',
+            'diagnostico' => 'dato sensible de salud',
+            'tratamiento_iniciado_en' => now()->subYears(6),
+            'fecha_nacimiento' => now()->subYears(40)->toDateString(),
+        ]);
+
+        $this->travelTo(today()->setTime(9, 40, 10));
+        $solicitud = app(Solicitudes::class)->registrar(
+            $titular,
+            TipoDeSolicitud::Supresion,
+            'Quiero que borren mis datos del registro.',
+            new ResultadoVerificacion(true, 'cedula_presencial'),
+        );
+
+        $this->travelTo(today()->setTime(13, 37, 21));
+        app(Supresiones::class)->aplicar(
+            $solicitud,
+            'Se acoge: ninguna finalidad vigente exige conservar estos datos.',
+            null,
+        );
+
+        $solicitud = DB::table('privacidad_solicitudes')->where('id', $solicitud->getKey())->first();
+        expect(Carbon::parse($solicitud->resuelta_en)->format('Y-m-d H:i:s'))->toBe(today()->setTime(9, 40, 10)->format('Y-m-d H:i:s'))
+            ->and(Carbon::parse($solicitud->updated_at)->format('Y-m-d H:i:s'))->toBe(today()->setTime(9, 40, 10)->format('Y-m-d H:i:s'))
+            ->and($titular->fresh()->updated_at->format('Y-m-d H:i:s'))->toBe(today()->setTime(9, 15, 0)->format('Y-m-d H:i:s'));
     });
 });

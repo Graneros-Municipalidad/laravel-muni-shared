@@ -234,9 +234,11 @@ class RepararAnonimizacionesCommand extends Command
                             }
 
                             $marca = Carbon::parse((string) $fila->{$columna});
+                            $creado = $fila->created_at === null ? null : Carbon::parse((string) $fila->created_at);
+                            $objetivo = Bitacora::alDiaConPiso($marca, $creado);
 
-                            if (! $marca->equalTo($marca->copy()->startOfDay())) {
-                                $valores[$columna] = $marca->startOfDay();
+                            if (! $marca->equalTo($objetivo)) {
+                                $valores[$columna] = $objetivo;
                             }
                         }
 

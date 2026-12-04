@@ -134,6 +134,70 @@ it('con --ejecutar saca la evidencia del grupo, trunca las marcas y deja constan
         ->toThrow(QueryException::class);
 });
 
+it('con --ejecutar pone el piso de created_at y una segunda corrida no encuentra marcas', function () {
+    InmutabilidadEnBaseDeDatos::desproteger(DB::connection());
+    DB::table('privacidad_solicitudes')->insert([
+        'sistema' => 'discapacidad',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => $this->r,
+        'tipo' => 'supresion',
+        'estado' => 'acogida',
+        'recibida_en' => '2026-11-01 09:00:00',
+        'vence_en' => '2026-11-30 09:00:00',
+        'resuelta_en' => '2026-11-01 13:37:21',
+        'detalle' => '[suprimido al anonimizar]',
+        'verificacion_identidad' => '{}',
+        'created_at' => '2026-11-01 09:40:10',
+        'updated_at' => '2026-11-01 13:37:21',
+    ]);
+    InmutabilidadEnBaseDeDatos::proteger(DB::connection());
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('Marcas de tiempo a truncar al día: 4')
+        ->assertSuccessful();
+
+    $solicitud = DB::table('privacidad_solicitudes')->where('created_at', '2026-11-01 09:40:10')->sole();
+    expect($solicitud->resuelta_en)->toBe('2026-11-01 09:40:10')
+        ->and($solicitud->updated_at)->toBe('2026-11-01 09:40:10');
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('Marcas de tiempo a truncar al día: 0')
+        ->assertSuccessful();
+});
+
+it('repara el piso que la version anterior dejo a medianoche y sigue siendo idempotente', function () {
+    InmutabilidadEnBaseDeDatos::desproteger(DB::connection());
+    DB::table('privacidad_solicitudes')->insert([
+        'sistema' => 'discapacidad',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => $this->r,
+        'tipo' => 'supresion',
+        'estado' => 'acogida',
+        'recibida_en' => '2026-11-01 09:00:00',
+        'vence_en' => '2026-11-30 09:00:00',
+        'resuelta_en' => '2026-11-01 00:00:00',
+        'detalle' => '[suprimido al anonimizar]',
+        'verificacion_identidad' => '{}',
+        'created_at' => '2026-11-01 09:40:10',
+        'updated_at' => '2026-11-01 00:00:00',
+    ]);
+    InmutabilidadEnBaseDeDatos::proteger(DB::connection());
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('Marcas de tiempo a truncar al día: 4')
+        ->assertSuccessful();
+
+    $solicitud = DB::table('privacidad_solicitudes')->where('created_at', '2026-11-01 09:40:10')->sole();
+    expect($solicitud->resuelta_en)->toBe('2026-11-01 09:40:10')
+        ->and($solicitud->updated_at)->toBe('2026-11-01 09:40:10');
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('Marcas de tiempo a truncar al día: 0')
+        ->assertSuccessful();
+});
+
 it('es idempotente: una segunda corrida no encuentra nada y no deja otra constancia', function () {
     $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
 

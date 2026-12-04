@@ -237,6 +237,28 @@ class Bitacora
     }
 
     /**
+     * Lleva una marca al día sin dejarla antes de que exista la fila.
+     *
+     * El día es el hecho auditable, pero ninguna marca puede quedar antes de
+     * que la fila existiera. Eso repara también una marca que la 1.27.1 ya
+     * dejó a medianoche del mismo día en que se creó la fila. El piso solo
+     * copia un `created_at` que ya está en la misma fila; no agrega ningún
+     * instante nuevo.
+     */
+    public static function alDiaConPiso(CarbonInterface $marca, ?CarbonInterface $creado): CarbonInterface
+    {
+        $dia = $marca->copy()->startOfDay();
+        if ($creado === null) {
+            return $dia;
+        }
+        if ($creado->gt($marca)) {
+            return $creado->isSameDay($marca) ? $creado->copy() : $marca->copy();
+        }
+
+        return $creado->gt($dia) ? $creado->copy() : $dia;
+    }
+
+    /**
      * Corta el vínculo de un titular con todas las tablas del módulo.
      *
      * Devuelve las cantidades en vez de publicarlas: son cantidades POR PERSONA
@@ -469,9 +491,10 @@ class Bitacora
      * persona se vuelve a enlazar con su grupo. El día se conserva porque es el
      * hecho auditable («se acogió tal día»); la hora es lo que correlaciona.
      *
-     * Se resuelve por valores distintos en PHP y no con una función de fecha
-     * del motor: DATE() no se escribe igual en SQLite que en MariaDB, y lo que
-     * se trunca son las pocas filas de un solo titular.
+     * Se hace fila por fila, por `id`, con piso en `created_at` y techo en
+     * `now()`, y no con una función de fecha del motor: DATE() no se escribe
+     * igual en SQLite que en MariaDB. Lo que se trunca son las pocas filas de
+     * un solo titular.
      */
     private function truncarMarcasFinas(string $tabla, string $ref, CarbonInterface $frontera): void
     {
@@ -480,17 +503,23 @@ class Bitacora
                 continue;
             }
 
-            $valores = DB::table($tabla)
+            $tieneCreatedAt = Schema::hasColumn($tabla, 'created_at');
+            $filas = DB::table($tabla)
                 ->where('titular_ref', $ref)
                 ->where($columna, '>=', $frontera)
-                ->distinct()
-                ->pluck($columna);
+                ->select(['id', $columna, ...($tieneCreatedAt ? ['created_at'] : [])])
+                ->get();
 
-            foreach ($valores as $valor) {
-                DB::table($tabla)
-                    ->where('titular_ref', $ref)
-                    ->where($columna, $valor)
-                    ->update([$columna => Carbon::parse((string) $valor)->startOfDay()]);
+            foreach ($filas as $fila) {
+                $marca = Carbon::parse((string) $fila->{$columna});
+                $creado = $tieneCreatedAt && $fila->created_at !== null
+                    ? Carbon::parse((string) $fila->created_at)
+                    : null;
+                $objetivo = self::alDiaConPiso($marca, $creado);
+
+                if (! $marca->equalTo($objetivo)) {
+                    DB::table($tabla)->where('id', $fila->id)->update([$columna => $objetivo]);
+                }
             }
         }
     }
