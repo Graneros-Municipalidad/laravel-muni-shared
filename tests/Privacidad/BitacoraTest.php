@@ -34,7 +34,8 @@ it('rechaza un RUN en cualquier nivel y no deja una fila a medias', function () 
     } catch (RunEnLaBitacora $e) {
         expect($e->getMessage())
             ->toContain('documento.presentado')
-            ->not->toContain('12.345.678-5');
+            ->not->toContain('12.345.678-5')
+            ->not->toContain('12345678');
     }
 
     expect(EntradaBitacora::count())->toBe(0);
@@ -48,7 +49,8 @@ it('rechaza un RUN en cualquier nivel y no deja una fila a medias', function () 
     } catch (RunEnLaBitacora $e) {
         expect($e->getMessage())
             ->toContain('documento.anidado')
-            ->not->toContain('12345678');
+            ->not->toContain('12345678')
+            ->not->toContain('12.345.678-5');
     }
 
     expect(EntradaBitacora::count())->toBe(0);
