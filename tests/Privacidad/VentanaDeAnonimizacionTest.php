@@ -115,6 +115,19 @@ describe('desvincular con frontera', function () {
             ->and(EntradaBitacora::whereNotNull('titular_ref')->count())->toBe(2);
     });
 
+    it('normaliza la zona horaria de desde antes de comparar la frontera', function () {
+        $this->travelTo($instante = now()->startOfSecond()->addMilliseconds(300));
+        app(RegistroDeEvidencia::class)->registrar('retencion.aplicada', ['finalidad' => 'atencion'], $this->titular);
+
+        expect($instante->copy()->setTimezone('Asia/Tokyo')->format('Y-m-d H:i:s'))
+            ->not->toBe($instante->format('Y-m-d H:i:s'));
+
+        app(Bitacora::class)->desvincular($this->titular, desde: $instante->copy()->setTimezone('Asia/Tokyo'));
+
+        expect(EntradaBitacora::where('evento', 'retencion.aplicada')->sole()->titular_ref)->toBeNull()
+            ->and(EntradaBitacora::whereNotNull('titular_ref')->count())->toBe(2);
+    });
+
     it('las filas agrupadas no conservan una marca más fina que el día si se tocaron desde la frontera', function () {
         $desde = now();
         // Una fila de historia (created_at hace 3 días) tocada dentro de la anonimización.

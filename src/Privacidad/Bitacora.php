@@ -312,6 +312,10 @@ class Bitacora
             // Esas filas se desvinculan igual —pierden el titular_id y el texto
             // libre—, pero se quedan fuera del grupo.
             //
+            // Carbon se normaliza a la zona del servidor porque el binding sale
+            // como 'Y-m-d H:i:s' sin zona; comparar la hora textual de otra
+            // zona correría la frontera varias horas.
+            //
             // startOfSecond() es explícito, no load-bearing: hoy los drivers
             // formatean el binding como 'Y-m-d H:i:s' y ya descartan los
             // microsegundos, así que comparar contra now() da lo mismo (se
@@ -324,7 +328,7 @@ class Bitacora
             // Y la frontera es el instante en que empezó la anonimización, no
             // el de esta línea (ver el docblock): lo que se escribió entre uno y
             // otro también nació dentro de la anonimización.
-            $ventana = ($desde ?? now())->copy()->startOfSecond();
+            $ventana = Carbon::instance($desde ?? now())->setTimezone(now()->getTimezone())->startOfSecond();
 
             $afectadas = 0;
             $suprimidos = 0;
