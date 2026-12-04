@@ -331,10 +331,19 @@ class AplicarRetencion
                 // la anonimización y lleva su hora exacta, la misma que anonimizar()
                 // acaba de congelar en la persona. Ponerle el titular_ref
                 // encadenaría ese instante con todas las demás filas huérfanas del
-                // caso. De eso se encarga la ventana de Bitacora::desvincular(); no
-                // hace falta hacer nada acá, pero sí saberlo antes de mover esta
-                // llamada o de agregar otra evidencia con titular en esta
-                // transacción.
+                // caso. De eso se encarga la ventana de Bitacora::desvincular(),
+                // pero SOLO si recibe `$instante`, fijado como primera sentencia
+                // de esta transacción. Antes la ventana se fijaba dentro de
+                // desvincular(): si el reloj cruzaba un segundo entre anonimizar()
+                // y esa llamada, esta evidencia quedaba antes de la frontera y
+                // recibía la referencia de grupo. Mover `$instante` más abajo, o
+                // llamar a desvincular() sin él, reabre esa fuga.
+                //
+                // Y la ventana no basta sola: lo que SÍ recibe la referencia y se
+                // tocó acá guarda la hora exacta en updated_at. Por eso
+                // desvincular() trunca esas marcas al día, y la persona se trunca
+                // arriba. Riesgo residual, que va a la EIPD: si en un día hay una
+                // sola anonimización, el día sigue enlazando.
                 //
                 // El alcance de esa ventana, dicho con precisión para no repetir el
                 // error de venderla como cierre: consigue que el módulo no publique

@@ -9,7 +9,32 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
-Se publicará como **1.27.0** (menor): sin migraciones ni configuración nueva.
+Se publicará como **1.27.1** (parche): sin migraciones ni configuración nueva.
+
+### Seguridad
+
+- Una anonimización (retención o supresión) podía dejar su propia evidencia con la referencia de grupo y la
+  hora exacta del hecho, la misma que queda en `personas.updated_at`: desde la persona se llegaba a todas sus
+  filas huérfanas. Pasaba cuando el reloj cruzaba un segundo entre `anonimizar()` y `desvincular()`, y también
+  por filas agrupadas tocadas en la anonimización (`updated_at`, `resuelta_en` de la solicitud acogida).
+  Arreglo: `AplicarRetencion` y `Supresiones` fijan el instante como primera sentencia de su transacción y lo
+  pasan a `Bitacora::desvincular($titular, desde: $instante)` (parámetro nuevo y opcional: sin él la frontera
+  sigue siendo «ahora»); las marcas finas de lo agrupado y el `updated_at` de la persona anonimizada quedan
+  truncados al día.
+- Riesgo residual, para la EIPD: si en un día hubo una sola anonimización, el día sigue enlazando a la persona
+  con su grupo.
+
+### Después de actualizar
+
+- Correr `php artisan privacidad:reparar-anonimizaciones` (solo simula y cuenta). Si cuenta algo, correrlo otra
+  vez con `--ejecutar`: suelta la referencia de las evidencias filtradas y de lo escrito desde su segundo, y
+  trunca al día `updated_at`/`resuelta_en` de las filas agrupadas. Es idempotente y solo informa conteos.
+- Si informa `Anonimizaciones registradas` > 0, cada sistema tiene que truncar al día el `updated_at` de sus
+  personas ya anonimizadas: el paquete no conoce ese esquema y el comando no lo toca.
+
+## [1.27.0] - 2026-11-30
+
+Sin migraciones ni configuración nueva.
 
 ### Añadido
 
