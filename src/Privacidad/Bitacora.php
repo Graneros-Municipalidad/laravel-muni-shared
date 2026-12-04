@@ -2,12 +2,15 @@
 
 namespace Muni\Shared\Privacidad;
 
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -230,11 +233,26 @@ class Bitacora
      * Quien llama decide qué hacer con ellas; `AplicarRetencion` las agrega por
      * corrida.
      *
+     * `$desde` es el instante en que EMPEZÓ la anonimización, y quien anonimiza
+     * tiene que pasarlo. Antes la frontera se fijaba acá adentro, o sea después
+     * de anonimizar() y de registrar la evidencia: si entre una cosa y la otra
+     * el reloj cruzaba un segundo, la evidencia —con la misma hora que queda en
+     * `personas.updated_at`— caía en la historia previa y recibía la referencia
+     * de grupo, y desde la persona se llegaba a todas sus filas huérfanas.
+     * `AplicarRetencion` y `Supresiones` fijan el instante como primera
+     * sentencia de su transacción y lo pasan acá. Sin `$desde` la frontera es
+     * ahora, como siempre: un adoptante que llama directo, sin escribir nada
+     * antes en la misma transacción, no pierde nada.
+     *
+     * Riesgo residual, declarado para la EIPD: las marcas finas de lo agrupado
+     * se truncan al día, así que si en un día hubo UNA sola anonimización, el
+     * día sigue enlazando a la persona con su grupo.
+     *
      * @throws ArchivoNoSuprimido si el disco no confirmó borrar algún documento
      */
-    public function desvincular(Model $titular): ResultadoDesvinculacion
+    public function desvincular(Model $titular, ?CarbonInterface $desde = null): ResultadoDesvinculacion
     {
-        return DB::transaction(function () use ($titular): ResultadoDesvinculacion {
+        return DB::transaction(function () use ($titular, $desde): ResultadoDesvinculacion {
             // Aleatorio puro, NO un ULID. Un ULID parece la elección natural
             // —ordenable, corto, sin colisiones— y fue la que se hizo primero,
             // pero sus 10 primeros caracteres SON la marca de tiempo en
@@ -268,7 +286,11 @@ class Bitacora
             // depender de un detalle del grammar: con columnas de precisión
             // mayor, o con otro driver, la frontera tiene que seguir siendo el
             // segundo en curso.
-            $ventana = now()->startOfSecond();
+            //
+            // Y la frontera es el instante en que empezó la anonimización, no
+            // el de esta línea (ver el docblock): lo que se escribió entre uno y
+            // otro también nació dentro de la anonimización.
+            $ventana = ($desde ?? now())->copy()->startOfSecond();
 
             $afectadas = 0;
             $suprimidos = 0;
@@ -321,6 +343,8 @@ class Bitacora
                 $afectadas += $delTitular()
                     ->where('created_at', '<', $ventana)
                     ->update(['titular_id' => null, 'titular_ref' => $ref] + $aSuprimir);
+
+                $this->truncarMarcasFinas($tabla, $ref, $ventana);
 
                 // Lo nacido dentro de la anonimización, y también lo que no
                 // tenga fecha: sin fecha no hay forma de descartar que sea de
@@ -409,6 +433,54 @@ class Bitacora
 
             return new ResultadoDesvinculacion($afectadas, $suprimidos, $noEncontrados);
         });
+    }
+
+    /**
+     * Marcas de tiempo que se truncan al día en lo que recibe la referencia.
+     *
+     * `created_at` y `ocurrido_en` no están: en una fila agrupada ya son
+     * anteriores a la frontera por definición, y `ocurrido_en` además la
+     * protege el trigger.
+     *
+     * @var list<string>
+     */
+    public const MARCAS_FINAS = ['updated_at', 'resuelta_en'];
+
+    /**
+     * Lleva al inicio de su día las marcas finas que la anonimización estampó en
+     * filas que SÍ reciben la referencia.
+     *
+     * La ventana deja fuera del grupo lo que NACIÓ dentro de la anonimización,
+     * pero no lo que se TOCÓ ahí: la solicitud de supresión es anterior y recibe
+     * la referencia, y acoger() le estampa `resuelta_en` y `updated_at` con la
+     * hora exacta, la misma que queda en `personas.updated_at`. Con eso la
+     * persona se vuelve a enlazar con su grupo. El día se conserva porque es el
+     * hecho auditable («se acogió tal día»); la hora es lo que correlaciona.
+     *
+     * Se resuelve por valores distintos en PHP y no con una función de fecha
+     * del motor: DATE() no se escribe igual en SQLite que en MariaDB, y lo que
+     * se trunca son las pocas filas de un solo titular.
+     */
+    private function truncarMarcasFinas(string $tabla, string $ref, CarbonInterface $frontera): void
+    {
+        foreach (self::MARCAS_FINAS as $columna) {
+            if (! Schema::hasColumn($tabla, $columna)) {
+                continue;
+            }
+
+            $valores = DB::table($tabla)
+                ->where('titular_ref', $ref)
+                ->where($columna, '>=', $frontera)
+                ->distinct()
+                ->pluck($columna);
+
+            foreach ($valores as $valor) {
+                DB::table($tabla)
+                    ->where('titular_ref', $ref)
+                    ->where($columna, $valor)
+                    ->update([$columna => Carbon::parse((string) $valor)->startOfDay()]);
+            }
+        }
     }
 
     /**
