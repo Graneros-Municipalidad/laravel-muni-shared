@@ -12,6 +12,13 @@ class BitacoraEnBaseDeDatos implements RegistroDeEvidencia
     /** @param array<string, mixed> $datos */
     public function registrar(string $evento, array $datos, ?Model $titular = null): void
     {
+        // La bitácora es append-only y se conserva años: un RUN escrito acá
+        // sería un dato personal imborrable, por eso se rechaza antes de crear
+        // la fila y se obliga a registrar el hecho sin el número.
+        if (DetectorDeRun::contiene($datos)) {
+            throw new RunEnLaBitacora($evento);
+        }
+
         EntradaBitacora::create([
             'sistema' => (string) config('privacidad.sistema'),
             'evento' => $evento,
