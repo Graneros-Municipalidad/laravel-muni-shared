@@ -47,6 +47,10 @@ Hay una fuga de privacidad con datos reales. Gemini no tiene sesión y Codex no 
   - Es idempotente: una segunda corrida da N = M = K = 0 y no registra nada.
   - Se registra en `MuniSharedServiceProvider` junto a los otros comandos de Privacidad.
 
+## Patrones de diseño (Refactoring Guru)
+
+**No.** Es una corrección de orden (el instante se fija antes y se pasa como parámetro) más un comando de mantenimiento con la misma forma que `CifrarTextoLibreCommand`. No hay colaboración nueva entre objetos que pida un patrón. Un Strategy para la frontera sería indirección sin segundo caso.
+
 ## Tarea 1 — `desvincular()` acepta la frontera y trunca las marcas de lo agrupado
 
 Tests nuevos en `tests/Privacidad/VentanaDeAnonimizacionTest.php`, con el `beforeEach` de `BitacoraDesvincularTest.php` (titular, otro y la historia de hace 3 días):
