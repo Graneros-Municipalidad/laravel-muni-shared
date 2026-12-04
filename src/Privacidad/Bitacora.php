@@ -237,6 +237,28 @@ class Bitacora
     }
 
     /**
+     * Lleva una marca al día sin dejarla antes de que exista la fila.
+     *
+     * El día es el hecho auditable, pero ninguna marca puede quedar antes de
+     * que la fila existiera. Eso repara también una marca que la 1.27.1 ya
+     * dejó a medianoche del mismo día en que se creó la fila. El piso solo
+     * copia un `created_at` que ya está en la misma fila; no agrega ningún
+     * instante nuevo.
+     */
+    public static function alDiaConPiso(CarbonInterface $marca, ?CarbonInterface $creado): CarbonInterface
+    {
+        $dia = $marca->copy()->startOfDay();
+        if ($creado === null) {
+            return $dia;
+        }
+        if ($creado->gt($marca)) {
+            return $creado->isSameDay($marca) ? $creado->copy() : $marca->copy();
+        }
+
+        return $creado->gt($dia) ? $creado->copy() : $dia;
+    }
+
+    /**
      * Corta el vínculo de un titular con todas las tablas del módulo.
      *
      * Devuelve las cantidades en vez de publicarlas: son cantidades POR PERSONA
@@ -290,6 +312,10 @@ class Bitacora
             // Esas filas se desvinculan igual —pierden el titular_id y el texto
             // libre—, pero se quedan fuera del grupo.
             //
+            // Carbon se normaliza a la zona del servidor porque el binding sale
+            // como 'Y-m-d H:i:s' sin zona; comparar la hora textual de otra
+            // zona correría la frontera varias horas.
+            //
             // startOfSecond() es explícito, no load-bearing: hoy los drivers
             // formatean el binding como 'Y-m-d H:i:s' y ya descartan los
             // microsegundos, así que comparar contra now() da lo mismo (se
@@ -302,7 +328,7 @@ class Bitacora
             // Y la frontera es el instante en que empezó la anonimización, no
             // el de esta línea (ver el docblock): lo que se escribió entre uno y
             // otro también nació dentro de la anonimización.
-            $ventana = ($desde ?? now())->copy()->startOfSecond();
+            $ventana = Carbon::instance($desde ?? now())->setTimezone(now()->getTimezone())->startOfSecond();
 
             $afectadas = 0;
             $suprimidos = 0;
@@ -448,15 +474,19 @@ class Bitacora
     }
 
     /**
-     * Marcas de tiempo que se truncan al día en lo que recibe la referencia.
+     * Marcas de tiempo que la anonimización puede tocar y que se truncan al
+     * día en lo que recibe la referencia.
      *
      * `created_at` y `ocurrido_en` no están: en una fila agrupada ya son
      * anteriores a la frontera por definición, y `ocurrido_en` además la
-     * protege el trigger.
+     * protege el trigger. Las cinco marcas restantes pueden escribirse al
+     * cerrar una solicitud, revocar un consentimiento, levantar un bloqueo o
+     * entregar información, y su hora exacta no debe volver a enlazar la fila
+     * con la persona anonimizada.
      *
      * @var list<string>
      */
-    public const MARCAS_FINAS = ['updated_at', 'resuelta_en'];
+    public const MARCAS_FINAS = ['updated_at', 'resuelta_en', 'revocado_en', 'levantado_en', 'entregado_en'];
 
     /**
      * Lleva al inicio de su día las marcas finas que la anonimización estampó en
@@ -469,9 +499,10 @@ class Bitacora
      * persona se vuelve a enlazar con su grupo. El día se conserva porque es el
      * hecho auditable («se acogió tal día»); la hora es lo que correlaciona.
      *
-     * Se resuelve por valores distintos en PHP y no con una función de fecha
-     * del motor: DATE() no se escribe igual en SQLite que en MariaDB, y lo que
-     * se trunca son las pocas filas de un solo titular.
+     * Se hace fila por fila, por `id`, con piso en `created_at` y techo en
+     * `now()`, y no con una función de fecha del motor: DATE() no se escribe
+     * igual en SQLite que en MariaDB. Lo que se trunca son las pocas filas de
+     * un solo titular.
      */
     private function truncarMarcasFinas(string $tabla, string $ref, CarbonInterface $frontera): void
     {
@@ -480,17 +511,24 @@ class Bitacora
                 continue;
             }
 
-            $valores = DB::table($tabla)
+            $tieneCreatedAt = Schema::hasColumn($tabla, 'created_at');
+            $filas = DB::table($tabla)
                 ->where('titular_ref', $ref)
                 ->where($columna, '>=', $frontera)
-                ->distinct()
-                ->pluck($columna);
+                ->where($columna, '<=', now())
+                ->select(['id', $columna, ...($tieneCreatedAt ? ['created_at'] : [])])
+                ->get();
 
-            foreach ($valores as $valor) {
-                DB::table($tabla)
-                    ->where('titular_ref', $ref)
-                    ->where($columna, $valor)
-                    ->update([$columna => Carbon::parse((string) $valor)->startOfDay()]);
+            foreach ($filas as $fila) {
+                $marca = Carbon::parse((string) $fila->{$columna});
+                $creado = $tieneCreatedAt && $fila->created_at !== null
+                    ? Carbon::parse((string) $fila->created_at)
+                    : null;
+                $objetivo = self::alDiaConPiso($marca, $creado);
+
+                if (! $marca->equalTo($objetivo)) {
+                    DB::table($tabla)->where('id', $fila->id)->update([$columna => $objetivo]);
+                }
             }
         }
     }

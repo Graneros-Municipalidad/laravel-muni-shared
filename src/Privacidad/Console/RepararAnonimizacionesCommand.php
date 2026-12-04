@@ -59,6 +59,19 @@ class RepararAnonimizacionesCommand extends Command
     /** @var list<string> */
     private const EVIDENCIAS = ['retencion.aplicada', 'supresion.aplicada'];
 
+    /**
+     * Marcas que este comando sí puede reparar de versiones anteriores.
+     *
+     * El comando no filtra por frontera, así que usar `Bitacora::MARCAS_FINAS`
+     * truncaría la hora real de revocaciones y entregas legítimas de meses
+     * atrás. Ninguna versión anterior estampaba `revocado_en`, `levantado_en`
+     * ni `entregado_en` durante la anonimización: no hay nada histórico que
+     * reparar en ellas.
+     *
+     * @var list<string>
+     */
+    private const MARCAS_REPARABLES = ['updated_at', 'resuelta_en'];
+
     public function handle(Bitacora $bitacora, Cache $cache): int
     {
         $ejecutar = (bool) $this->option('ejecutar');
@@ -206,7 +219,7 @@ class RepararAnonimizacionesCommand extends Command
 
         foreach (Bitacora::tablas() as $tabla) {
             $columnas = array_values(array_filter(
-                Bitacora::MARCAS_FINAS,
+                self::MARCAS_REPARABLES,
                 fn (string $columna) => Schema::hasColumn($tabla, $columna),
             ));
 
@@ -234,9 +247,15 @@ class RepararAnonimizacionesCommand extends Command
                             }
 
                             $marca = Carbon::parse((string) $fila->{$columna});
+                            if ($marca->gt(now())) {
+                                continue;
+                            }
 
-                            if (! $marca->equalTo($marca->copy()->startOfDay())) {
-                                $valores[$columna] = $marca->startOfDay();
+                            $creado = $fila->created_at === null ? null : Carbon::parse((string) $fila->created_at);
+                            $objetivo = Bitacora::alDiaConPiso($marca, $creado);
+
+                            if (! $marca->equalTo($objetivo)) {
+                                $valores[$columna] = $objetivo;
                             }
                         }
 
