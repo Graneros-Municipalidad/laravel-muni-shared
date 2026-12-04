@@ -474,15 +474,19 @@ class Bitacora
     }
 
     /**
-     * Marcas de tiempo que se truncan al día en lo que recibe la referencia.
+     * Marcas de tiempo que la anonimización puede tocar y que se truncan al
+     * día en lo que recibe la referencia.
      *
      * `created_at` y `ocurrido_en` no están: en una fila agrupada ya son
      * anteriores a la frontera por definición, y `ocurrido_en` además la
-     * protege el trigger.
+     * protege el trigger. Las cinco marcas restantes pueden escribirse al
+     * cerrar una solicitud, revocar un consentimiento, levantar un bloqueo o
+     * entregar información, y su hora exacta no debe volver a enlazar la fila
+     * con la persona anonimizada.
      *
      * @var list<string>
      */
-    public const MARCAS_FINAS = ['updated_at', 'resuelta_en'];
+    public const MARCAS_FINAS = ['updated_at', 'resuelta_en', 'revocado_en', 'levantado_en', 'entregado_en'];
 
     /**
      * Lleva al inicio de su día las marcas finas que la anonimización estampó en
@@ -511,6 +515,7 @@ class Bitacora
             $filas = DB::table($tabla)
                 ->where('titular_ref', $ref)
                 ->where($columna, '>=', $frontera)
+                ->where($columna, '<=', now())
                 ->select(['id', $columna, ...($tieneCreatedAt ? ['created_at'] : [])])
                 ->get();
 

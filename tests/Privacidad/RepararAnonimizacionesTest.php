@@ -4,9 +4,13 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Muni\Shared\Privacidad\BaseLicitud;
 use Muni\Shared\Privacidad\Console\RepararAnonimizacionesCommand;
 use Muni\Shared\Privacidad\InmutabilidadEnBaseDeDatos;
+use Muni\Shared\Privacidad\MedioDeConsentimiento;
 use Muni\Shared\Privacidad\Modelos\EntradaBitacora;
+use Muni\Shared\Privacidad\Modelos\Finalidad;
+use Muni\Shared\Privacidad\Textos;
 use Muni\Shared\Tests\TestCase;
 
 /**
@@ -196,6 +200,101 @@ it('repara el piso que la version anterior dejo a medianoche y sigue siendo idem
     $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
         ->expectsOutputToContain('Marcas de tiempo a truncar al día: 0')
         ->assertSuccessful();
+});
+
+it('no trunca las marcas finas históricas nuevas de las tablas agrupadas', function () {
+    $finalidad = Finalidad::create([
+        'sistema' => 'discapacidad',
+        'codigo' => 'atencion',
+        'nombre' => 'Atención de casos',
+        'base_licitud' => BaseLicitud::Consentimiento,
+    ]);
+    $texto = app(Textos::class)->publicar('aviso_recoleccion', 'Sus datos se tratan para…');
+    $revocadoEn = now()->subDays(30)->setTime(10, 23, 47);
+    $levantadoEn = $revocadoEn->copy()->addHour()->addSeconds(13);
+    $entregadoEn = $revocadoEn->copy()->addHours(2)->addSeconds(29);
+    $creado = '2026-10-01 09:00:00';
+
+    $consentimientoId = DB::table('privacidad_consentimientos')->insertGetId([
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => $this->r,
+        'finalidad_id' => $finalidad->getKey(),
+        'vigente_clave' => null,
+        'otorgado_en' => $creado,
+        'revocado_en' => $revocadoEn,
+        'medio' => MedioDeConsentimiento::FirmaPapel->value,
+        'otorgado_por' => 'titular',
+        'user_id' => null,
+        'ip_hash' => null,
+        'created_at' => $creado,
+        'updated_at' => $creado,
+    ]);
+    $informacionId = DB::table('privacidad_informaciones')->insertGetId([
+        'sistema' => 'discapacidad',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => $this->r,
+        'texto_id' => $texto->getKey(),
+        'entregado_en' => $entregadoEn,
+        'medio' => MedioDeConsentimiento::FirmaPapel->value,
+        'user_id' => null,
+        'ip_hash' => null,
+        'created_at' => $creado,
+        'updated_at' => $creado,
+    ]);
+    $bloqueoId = DB::table('privacidad_bloqueos')->insertGetId([
+        'sistema' => 'discapacidad',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => $this->r,
+        'finalidad_id' => $finalidad->getKey(),
+        'solicitud_id' => null,
+        'motivo' => 'motivo cifrado de prueba',
+        'desde' => $creado,
+        'levantado_en' => $levantadoEn,
+        'levantado_motivo' => null,
+        'user_id' => null,
+        'user_levanta_id' => null,
+        'created_at' => $creado,
+        'updated_at' => $creado,
+    ]);
+
+    $antes = [
+        'consentimiento' => DB::table('privacidad_consentimientos')->where('id', $consentimientoId)->first(),
+        'informacion' => DB::table('privacidad_informaciones')->where('id', $informacionId)->first(),
+        'bloqueo' => DB::table('privacidad_bloqueos')->where('id', $bloqueoId)->first(),
+    ];
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    expect(DB::table('privacidad_consentimientos')->where('id', $consentimientoId)->first())->toEqual($antes['consentimiento'])
+        ->and(DB::table('privacidad_informaciones')->where('id', $informacionId)->first())->toEqual($antes['informacion'])
+        ->and(DB::table('privacidad_bloqueos')->where('id', $bloqueoId)->first())->toEqual($antes['bloqueo']);
+});
+
+it('no trunca una resuelta_en futura al reparar las solicitudes agrupadas', function () {
+    $futura = now()->addDays(2)->setTime(10, 23, 47);
+    $id = DB::table('privacidad_solicitudes')->insertGetId([
+        'sistema' => 'discapacidad',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => $this->r,
+        'tipo' => 'supresion',
+        'estado' => 'acogida',
+        'recibida_en' => '2026-10-01 09:00:00',
+        'vence_en' => '2026-10-30 09:00:00',
+        'resuelta_en' => $futura,
+        'detalle' => '[suprimido al anonimizar]',
+        'verificacion_identidad' => '{}',
+        'created_at' => '2026-10-01 09:00:00',
+        'updated_at' => '2026-10-01 09:00:00',
+    ]);
+    $antes = DB::table('privacidad_solicitudes')->where('id', $id)->first();
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    expect(DB::table('privacidad_solicitudes')->where('id', $id)->first())->toEqual($antes);
 });
 
 it('es idempotente: una segunda corrida no encuentra nada y no deja otra constancia', function () {

@@ -9,12 +9,15 @@ use Muni\Shared\Privacidad\Bitacora;
 use Muni\Shared\Privacidad\Contratos\PropagaSupresion;
 use Muni\Shared\Privacidad\Contratos\RegistroDeEvidencia;
 use Muni\Shared\Privacidad\Contratos\ResuelveTitularesVencidos;
+use Muni\Shared\Privacidad\MedioDeConsentimiento;
+use Muni\Shared\Privacidad\Modelos\Consentimiento;
 use Muni\Shared\Privacidad\Modelos\EntradaBitacora;
 use Muni\Shared\Privacidad\Modelos\Finalidad;
 use Muni\Shared\Privacidad\ResultadoVerificacion;
 use Muni\Shared\Privacidad\Solicitudes;
 use Muni\Shared\Privacidad\Supresiones;
 use Muni\Shared\Privacidad\SupresionSoloLocal;
+use Muni\Shared\Privacidad\Textos;
 use Muni\Shared\Privacidad\TipoDeSolicitud;
 use Muni\Shared\Tests\Privacidad\Fixtures\PersonaDePrueba;
 
@@ -57,6 +60,16 @@ describe('alDiaConPiso', function () {
                 ->and($creado)->toEqual($creadoOriginal);
         }
     });
+});
+
+it('declara las cinco marcas finas que la anonimización puede tocar', function () {
+    expect(Bitacora::MARCAS_FINAS)->toEqualCanonicalizing([
+        'updated_at',
+        'resuelta_en',
+        'revocado_en',
+        'levantado_en',
+        'entregado_en',
+    ]);
 });
 
 /**
@@ -166,7 +179,7 @@ function sinMarcasFinasEnLoAgrupado(CarbonInterface $diaDeLaAnonimizacion): void
 {
     foreach (['privacidad_bitacora', 'privacidad_solicitudes', 'privacidad_consentimientos', 'privacidad_informaciones', 'privacidad_bloqueos'] as $tabla) {
         foreach (DB::table($tabla)->whereNotNull('titular_ref')->get() as $fila) {
-            foreach (['updated_at', 'resuelta_en'] as $columna) {
+            foreach (['updated_at', 'resuelta_en', 'revocado_en', 'levantado_en', 'entregado_en'] as $columna) {
                 $valor = $fila->{$columna} ?? null;
                 if ($valor === null) {
                     continue;
@@ -299,6 +312,76 @@ describe('supresión', function () {
             new ResultadoVerificacion(true, 'cedula_presencial'),
         );
         $this->travelBack();
+    });
+
+    it('trunca revocado_en de una fila agrupada que la supresión acaba de tocar', function () {
+        $finalidad = Finalidad::create([
+            'sistema' => 'discapacidad',
+            'codigo' => 'atencion',
+            'nombre' => 'Atención de casos',
+            'base_licitud' => BaseLicitud::Consentimiento,
+            'es_accesoria' => true,
+        ]);
+
+        $this->travelTo(now()->subDays(3));
+        $consentimiento = Consentimiento::create([
+            'titular_type' => $this->titular::class,
+            'titular_id' => $this->titular->getKey(),
+            'finalidad_id' => $finalidad->getKey(),
+            'vigente_clave' => sha1($this->titular::class.'|'.$this->titular->getKey().'|'.$finalidad->getKey()),
+            'otorgado_en' => now(),
+            'medio' => MedioDeConsentimiento::FirmaPapel,
+        ]);
+        $idConsentimiento = $consentimiento->getKey();
+        $this->travelBack();
+
+        EntradaBitacora::created(function (EntradaBitacora $entrada) use ($idConsentimiento): void {
+            if ($entrada->evento === 'supresion.aplicada') {
+                DB::table('privacidad_consentimientos')
+                    ->where('id', $idConsentimiento)
+                    ->update(['revocado_en' => now()]);
+            }
+        });
+
+        app(Supresiones::class)->aplicar(
+            $this->solicitud,
+            'Se acoge: ninguna finalidad vigente exige conservar estos datos.',
+            null,
+        );
+
+        $fila = DB::table('privacidad_consentimientos')->where('id', $idConsentimiento)->first();
+        expect($fila->titular_ref)->not->toBeNull()
+            ->and(Carbon::parse($fila->revocado_en)->format('H:i:s'))->toBe('00:00:00');
+    });
+
+    it('no trunca una marca fina que queda por encima de ahora', function () {
+        $texto = app(Textos::class)->publicar('aviso_recoleccion', 'Sus datos se tratan para…');
+        $entregadoEn = now()->addDays(2)->setTime(10, 23, 47);
+
+        $this->travelTo(now()->subDays(3));
+        DB::table('privacidad_informaciones')->insert([
+            'sistema' => 'discapacidad',
+            'titular_type' => $this->titular::class,
+            'titular_id' => $this->titular->getKey(),
+            'titular_ref' => null,
+            'texto_id' => $texto->getKey(),
+            'entregado_en' => $entregadoEn,
+            'medio' => MedioDeConsentimiento::FirmaPapel->value,
+            'user_id' => null,
+            'ip_hash' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->travelBack();
+
+        app(Supresiones::class)->aplicar(
+            $this->solicitud,
+            'Se acoge: ninguna finalidad vigente exige conservar estos datos.',
+            null,
+        );
+
+        $fila = DB::table('privacidad_informaciones')->whereNotNull('titular_ref')->sole();
+        expect($fila->entregado_en)->toBe($entregadoEn->format('Y-m-d H:i:s'));
     });
 
     it('la evidencia de la supresión queda fuera del grupo y la solicitud acogida solo conserva el día', function () {
