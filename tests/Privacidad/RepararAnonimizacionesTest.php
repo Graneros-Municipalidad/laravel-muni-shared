@@ -1,0 +1,145 @@
+<?php
+
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Muni\Shared\Privacidad\InmutabilidadEnBaseDeDatos;
+use Muni\Shared\Privacidad\Modelos\EntradaBitacora;
+use Muni\Shared\Tests\TestCase;
+
+/**
+ * Las anonimizaciones hechas antes del arreglo de la ventana dejaron dos
+ * rastros: evidencias con la referencia de grupo puesta (el reloj cruzó el
+ * segundo entre anonimizar() y desvincular()) y filas agrupadas con la hora
+ * exacta de la anonimización en `updated_at`/`resuelta_en`. El comando los
+ * repara sin tocar `created_at` ni `ocurrido_en`.
+ */
+beforeEach(function () {
+    // Mismo criterio que InmutabilidadEnBaseDeDatosTest: en MariaDB el DROP
+    // TRIGGER hace commit implícito y se lleva puesta la transacción de
+    // RefreshDatabase, contaminando las pruebas siguientes. Sembrar el estado
+    // dañado exige quitar el guardia, así que este archivo solo corre en SQLite.
+    if (TestCase::hayMariaDb()) {
+        $this->markTestSkipped('Sembrar y reparar exige quitar el guardia: en MariaDB el DDL rompe la transacción de la suite.');
+    }
+
+    config(['privacidad.sistema' => 'discapacidad']);
+
+    $this->r = Str::random(32);
+    $this->q = Str::random(32);
+
+    $bitacora = fn (array $fila) => array_merge([
+        'sistema' => 'discapacidad',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => null,
+        'datos' => '{}',
+        'user_id' => null,
+    ], $fila);
+
+    // El estado dañado se siembra con el guardia quitado, como lo dejó la
+    // versión anterior: el trigger no permite fabricarlo por UPDATE.
+    InmutabilidadEnBaseDeDatos::desproteger(DB::connection());
+
+    // La historia de una persona, de hace 3 días, tocada en la anonimización.
+    DB::table('privacidad_bitacora')->insert([
+        $bitacora(['evento' => 'solicitud.registrada', 'titular_ref' => $this->r, 'ocurrido_en' => '2026-10-29 09:00:00', 'created_at' => '2026-10-29 09:00:00', 'updated_at' => '2026-11-01 14:23:05']),
+        $bitacora(['evento' => 'solicitud.acogida', 'titular_ref' => $this->r, 'ocurrido_en' => '2026-10-29 09:30:00', 'created_at' => '2026-10-29 09:30:00', 'updated_at' => '2026-11-01 14:23:05']),
+    ]);
+    DB::table('privacidad_solicitudes')->insert([
+        'sistema' => 'discapacidad',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => $this->r,
+        'tipo' => 'supresion',
+        'estado' => 'acogida',
+        'recibida_en' => '2026-10-29 09:00:00',
+        'vence_en' => '2026-11-28 09:00:00',
+        'resuelta_en' => '2026-11-01 14:23:05',
+        'detalle' => '[suprimido al anonimizar]',
+        'verificacion_identidad' => '{}',
+        'created_at' => '2026-10-29 09:00:00',
+        'updated_at' => '2026-11-01 14:23:05',
+    ]);
+
+    // La evidencia filtrada: nació en la anonimización y quedó con la referencia.
+    DB::table('privacidad_bitacora')->insert(
+        $bitacora(['evento' => 'retencion.aplicada', 'titular_ref' => $this->r, 'ocurrido_en' => '2026-11-01 14:23:05', 'created_at' => '2026-11-01 14:23:05', 'updated_at' => '2026-11-01 14:23:05']),
+    );
+
+    // Un grupo sano de otra persona: evidencia sin referencia, marcas al día.
+    DB::table('privacidad_bitacora')->insert([
+        $bitacora(['evento' => 'solicitud.registrada', 'titular_ref' => $this->q, 'ocurrido_en' => '2026-10-20 09:00:00', 'created_at' => '2026-10-20 09:00:00', 'updated_at' => '2026-10-25 00:00:00']),
+        $bitacora(['evento' => 'supresion.aplicada', 'ocurrido_en' => '2026-10-25 11:00:00', 'created_at' => '2026-10-25 11:00:00', 'updated_at' => '2026-10-25 11:00:00']),
+    ]);
+
+    InmutabilidadEnBaseDeDatos::proteger(DB::connection());
+
+    $this->volcado = fn () => collect(['privacidad_bitacora', 'privacidad_solicitudes', 'privacidad_consentimientos', 'privacidad_informaciones', 'privacidad_bloqueos'])
+        ->mapWithKeys(fn (string $tabla) => [$tabla => DB::table($tabla)->orderBy('id')->get()->map(fn ($fila) => (array) $fila)->all()])
+        ->all();
+});
+
+it('sin --ejecutar solo cuenta, no publica referencias y no cambia nada', function () {
+    $antes = ($this->volcado)();
+
+    $this->artisan('privacidad:reparar-anonimizaciones')
+        ->expectsOutputToContain('Evidencias con referencia filtrada: 1')
+        ->expectsOutputToContain('Filas que salen de su grupo: 1')
+        ->expectsOutputToContain('Marcas de tiempo a truncar al día: 3')
+        ->expectsOutputToContain('Anonimizaciones registradas: 2')
+        ->doesntExpectOutputToContain($this->r)
+        ->doesntExpectOutputToContain($this->q)
+        ->doesntExpectOutputToContain('Aplicado.')
+        ->assertSuccessful();
+
+    expect(($this->volcado)())->toBe($antes);
+});
+
+it('con --ejecutar saca la evidencia del grupo, trunca las marcas y deja constancia sin titular', function () {
+    $grupoSano = DB::table('privacidad_bitacora')->where('titular_ref', $this->q)->get();
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('Evidencias con referencia filtrada: 1')
+        ->expectsOutputToContain('Filas que salen de su grupo: 1')
+        ->expectsOutputToContain('Marcas de tiempo a truncar al día: 3')
+        ->expectsOutputToContain('Aplicado.')
+        ->doesntExpectOutputToContain($this->r)
+        ->assertSuccessful();
+
+    expect(DB::table('privacidad_bitacora')->where('evento', 'retencion.aplicada')->value('titular_ref'))->toBeNull()
+        ->and(DB::table('privacidad_bitacora')->where('titular_ref', $this->r)->count())->toBe(2);
+
+    foreach (DB::table('privacidad_bitacora')->where('titular_ref', $this->r)->get() as $fila) {
+        expect($fila->updated_at)->toBe('2026-11-01 00:00:00');
+    }
+
+    $solicitud = DB::table('privacidad_solicitudes')->where('titular_ref', $this->r)->sole();
+    expect($solicitud->resuelta_en)->toBe('2026-11-01 00:00:00')
+        ->and($solicitud->updated_at)->toBe('2026-11-01 00:00:00')
+        // created_at es evidencia: no se toca.
+        ->and($solicitud->created_at)->toBe('2026-10-29 09:00:00');
+
+    expect(DB::table('privacidad_bitacora')->where('titular_ref', $this->q)->get())->toEqual($grupoSano);
+
+    $constancia = EntradaBitacora::where('evento', 'privacidad.anonimizaciones_reparadas')->sole();
+    expect($constancia->titular_id)->toBeNull()
+        ->and($constancia->titular_ref)->toBeNull()
+        ->and($constancia->datos)->toBe(['filas_desagrupadas' => 1, 'marcas_truncadas' => 3]);
+
+    // El guardia quedó puesto otra vez.
+    expect(fn () => DB::table('privacidad_bitacora')->where('titular_ref', $this->r)->update(['titular_ref' => null]))
+        ->toThrow(QueryException::class);
+});
+
+it('es idempotente: una segunda corrida no encuentra nada y no deja otra constancia', function () {
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('Evidencias con referencia filtrada: 0')
+        ->expectsOutputToContain('Filas que salen de su grupo: 0')
+        ->expectsOutputToContain('Marcas de tiempo a truncar al día: 0')
+        ->assertSuccessful();
+
+    expect(EntradaBitacora::where('evento', 'privacidad.anonimizaciones_reparadas')->count())->toBe(1);
+});

@@ -225,6 +225,18 @@ class Bitacora
     public function __construct(private readonly RegistroDeEvidencia $evidencia) {}
 
     /**
+     * Las tablas que desvincular() barre, para quien tenga que recorrer el
+     * mismo grafo (privacidad:reparar-anonimizaciones). Solo los nombres: lo
+     * que se suprime en cada una es asunto del barrido.
+     *
+     * @return list<string>
+     */
+    public static function tablas(): array
+    {
+        return array_keys(self::TABLAS);
+    }
+
+    /**
      * Corta el vínculo de un titular con todas las tablas del módulo.
      *
      * Devuelve las cantidades en vez de publicarlas: son cantidades POR PERSONA
