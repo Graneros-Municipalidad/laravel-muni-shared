@@ -30,6 +30,24 @@ use Throwable;
  * 2. Marcas finas en filas agrupadas: `updated_at` y `resuelta_en` con la hora
  *    de la anonimización. Se truncan al día; el día es el hecho auditable.
  *
+ * Lo que se trunca es lo que la anonimización TOCÓ, y la pregunta se hace
+ * sobre la marca, no sobre `created_at`: una fila agrupada puede recibir
+ * marcas finas después (una solicitud que se resuelve tres meses más tarde) o
+ * tener marcas de antes (un hecho de negocio de otro día), y ninguna de las
+ * dos es rastro de la anonimización. La ventana es la de la anonimización: el
+ * día de su frontera, hasta la frontera misma.
+ *
+ * LA FRONTERA SE PUEDE RECONSTRUIR. El grupo de una anonimización se
+ * reconoce por su evidencia, pero hay un caso en que la evidencia no está: si
+ * el reloj cruzó un segundo entre `acoger()` y el registro de la evidencia,
+ * esa evidencia nació dentro de la ventana, `desvincular()` la barrió y la
+ * dejó sin `titular_ref`. El grupo queda entonces sin frontera, y sin frontera
+ * la fila se saltaba entera con su sello exacto —la misma hora que queda en
+ * `personas.updated_at`—, que es justo la correlación que la 1.27.1 vino a
+ * cortar. La frontera se recupera por el vínculo que la propia evidencia
+ * dejó: `datos->solicitud_id` dice qué solicitud resolvió, y esa solicitud
+ * conserva el `titular_ref` de su grupo. Ver `fronterasReconstruidas()`.
+ *
  * `created_at` y `ocurrido_en` no se tocan: son evidencia, y `ocurrido_en` la
  * protege el trigger. `personas.updated_at` tampoco: vive en el esquema del
  * consumidor, que este paquete no conoce; por eso solo se cuentan las
@@ -89,11 +107,12 @@ class RepararAnonimizacionesCommand extends Command
     /**
      * Marcas que este comando sí puede reparar de versiones anteriores.
      *
-     * El comando no filtra por frontera, así que usar `Bitacora::MARCAS_FINAS`
-     * truncaría la hora real de revocaciones y entregas legítimas de meses
-     * atrás. Ninguna versión anterior estampaba `revocado_en`, `levantado_en`
-     * ni `entregado_en` durante la anonimización: no hay nada histórico que
-     * reparar en ellas.
+     * Se comparan con la FRONTERA de la anonimización, no con `created_at`:
+     * solo se trunca lo que la anonimización rozó. Aun así la lista es corta,
+     * porque `Bitacora::MARCAS_FINAS` incluye marcas que la anonimización
+     * nunca estampó (`revocado_en`, `levantado_en`, `entregado_en`): no hay
+     * nada histórico que reparar en ellas, y truncarlas sería bajar al día la
+     * hora real de revocaciones y entregas legítimas de meses atrás.
      *
      * @var list<string>
      */
@@ -180,7 +199,14 @@ class RepararAnonimizacionesCommand extends Command
      * temprano: es el que deja más filas fuera, la dirección correcta para
      * equivocarse.
      *
-     * @return array{evidencias: list<int>, desde: array<string, CarbonInterface>}
+     * Además, la frontera de los grupos cuya evidencia quedó SIN referencia:
+     * esa evidencia nació dentro de la ventana de la anonimización, así que
+     * `desvincular()` la barrió y la dejó sin `titular_ref`. El grupo queda
+     * sin frontera directa, pero la frontera se puede RECONSTRUIR: la evidencia
+     * dice en `datos->solicitud_id` qué solicitud resolvió, y esa solicitud
+     * conserva el `titular_ref` de su grupo. Ver `fronterasReconstruidas()`.
+     *
+     * @return array{evidencias: list<int>, desde: array<string, CarbonInterface>, reconstruidas: array<string, CarbonInterface>}
      */
     private function fronteras(): array
     {
@@ -194,15 +220,137 @@ class RepararAnonimizacionesCommand extends Command
 
         foreach ($filas as $fila) {
             $evidencias[] = (int) $fila->id;
-            $ref = (string) $fila->titular_ref;
-            $segundo = Carbon::parse((string) $fila->created_at)->startOfSecond();
+            $this->anotarFrontera(
+                $desde,
+                (string) $fila->titular_ref,
+                Carbon::parse((string) $fila->created_at)->startOfSecond(),
+            );
+        }
 
-            if (! isset($desde[$ref]) || $segundo->lt($desde[$ref])) {
-                $desde[$ref] = $segundo;
+        return [
+            'evidencias' => $evidencias,
+            'desde' => $desde,
+            'reconstruidas' => $this->fronterasReconstruidas(),
+        ];
+    }
+
+    /**
+     * La frontera de los grupos cuya evidencia quedó sin referencia.
+     *
+     * El caso real, con el orden de `Supresiones::suprimirTodo()`: `acoger()`
+     * sella la solicitud con la hora exacta de la anonimización, después se
+     * registra la evidencia `supresion.aplicada`, después va `desvincular()`.
+     * Si el reloj cruza un segundo entre `acoger()` y el registro, la evidencia
+     * nace DENTRO de la ventana: `desvincular()` la barre y la deja sin
+     * `titular_ref`. El grupo se queda sin evidencia con referencia —o sea,
+     * sin frontera— y el comando ya no sabe qué anonimización lo agrupó.
+     *
+     * Sin frontera, la fila se saltaba entera y el sello exacto —la misma hora
+     * que queda en `personas.updated_at`— sobrevivía: la correlación que la
+     * 1.27.1 vino a cortar quedaba viva.
+     *
+     * La frontera se reconstruye por el vínculo que la propia evidencia dejó:
+     * `datos->solicitud_id` dice qué solicitud resolvió, y esa solicitud
+     * conserva el `titular_ref` de su grupo. El vínculo es EXACTO —no una
+     * coincidencia de día ni de hora—, y solo existe donde hay daño: la
+     * evidencia de una supresión siempre dice qué solicitud resolvíó, y la de
+     * una retención no dice ninguna (y la retención no sella marcas finas con
+     * la hora de la anonimización, así que no hay nada que reconstruir).
+     *
+     * La frontera reconstruida NO se usa para soltar referencias: soltar el
+     * `titular_ref` de una fila desagrupa el caso, y eso solo está justificado
+     * para lo que la evidencia con referencia demuestra mal agrupado —esa
+     * evidencia se coló en el grupo—. Aquí la referencia se conserva y lo que
+     * se repara es la hora.
+     *
+     * @return array<string, CarbonInterface>
+     */
+    private function fronterasReconstruidas(): array
+    {
+        // Las evidencias sin referencia que dicen qué solicitud resolvieron.
+        $porSolicitud = [];
+
+        $evidencias = DB::table('privacidad_bitacora')
+            ->whereIn('evento', self::EVIDENCIAS)
+            ->whereNull('titular_ref')
+            ->get(['created_at', 'datos']);
+
+        foreach ($evidencias as $evidencia) {
+            $solicitudId = $this->solicitudDe($evidencia->datos);
+
+            if ($solicitudId === null) {
+                continue;
+            }
+
+            $porSolicitud[$solicitudId][] = $evidencia;
+        }
+
+        if ($porSolicitud === []) {
+            return [];
+        }
+
+        // La solicitud que se anonimizó: su `titular_ref` es el del grupo.
+        $refs = DB::table('privacidad_solicitudes')
+            ->whereIn('id', array_keys($porSolicitud))
+            ->pluck('titular_ref', 'id');
+
+        $reconstruidas = [];
+
+        foreach ($porSolicitud as $solicitudId => $delGrupo) {
+            $ref = $refs[$solicitudId] ?? null;
+
+            if ($ref === null) {
+                continue;
+            }
+
+            foreach ($delGrupo as $evidencia) {
+                $this->anotarFrontera(
+                    $reconstruidas,
+                    (string) $ref,
+                    Carbon::parse((string) $evidencia->created_at)->startOfSecond(),
+                );
             }
         }
 
-        return ['evidencias' => $evidencias, 'desde' => $desde];
+        return $reconstruidas;
+    }
+
+    /**
+     * La solicitud que una evidencia dice haber resuelto, o null si no lo dice.
+     *
+     * `datos` se lee en PHP y no con una función de fecha del motor por lo
+     * mismo que las marcas: la gramática de cada motor no escribe igual un
+     * `json_extract`, y una fila con `datos` que no es JSON —porque alguien la
+     * escribió a mano— revienta la consulta entera.
+     */
+    private function solicitudDe(mixed $datos): ?int
+    {
+        if (is_string($datos)) {
+            $datos = json_decode($datos, true);
+        }
+
+        if (! is_array($datos)) {
+            return null;
+        }
+
+        $solicitudId = $datos['solicitud_id'] ?? null;
+
+        return is_numeric($solicitudId) ? (int) $solicitudId : null;
+    }
+
+    /**
+     * Guarda la frontera de un grupo, y la más temprana si tiene varias.
+     *
+     * La más temprana es la que deja más filas fuera, la dirección correcta
+     * para equivocarse.
+     *
+     * @param  array<string, CarbonInterface>  $fronteras
+     */
+    private function anotarFrontera(array &$fronteras, string $ref, CarbonInterface $segundo): void
+    {
+        if (! isset($fronteras[$ref]) || $segundo->lt($fronteras[$ref])) {
+            $fronteras[$ref] = $segundo;
+        }
     }
 
     /**
@@ -213,7 +361,12 @@ class RepararAnonimizacionesCommand extends Command
      * where agrupado vacío no filtra nada, y el UPDATE alcanzaría la tabla
      * entera.
      *
-     * @param  array{evidencias: list<int>, desde: array<string, CarbonInterface>}  $fronteras
+     * Solo la frontera DIRECTA: soltar el `titular_ref` de una fila desagrupa
+     * el caso, y eso solo está justificado para lo que la evidencia con
+     * referencia prueba —esa evidencia se coló en el grupo—. La frontera
+     * reconstruida no suelta nada: repara la hora, no la agrupación.
+     *
+     * @param  array{evidencias: list<int>, desde: array<string, CarbonInterface>, reconstruidas: array<string, CarbonInterface>}  $fronteras
      * @return array<string, list<int>>
      */
     private function filasQueSalenDeSuGrupo(array $fronteras): array
@@ -237,13 +390,56 @@ class RepararAnonimizacionesCommand extends Command
      * Filas agrupadas con alguna marca fina que no esté a las 00:00:00, y a qué
      * queda cada columna. Se cuentan FILAS, no columnas.
      *
+     * LA MARCA CONTRA LA FRONTERA, no `created_at`: la pregunta que este
+     * comando tiene que responder es «¿la anonimización TOCÓ esta marca?», y
+     * la marca es lo que la anonimización escribe. La fila agrupada, en
+     * cambio, puede recibir marcas finas después —una solicitud que se
+     * resuelve tres meses más tarde, que es cuando se le responde al
+     * vecino— o tener marcas de antes, de un hecho de negocio de otro día.
+     * Ninguna de las dos es rastro de la anonimización, y truncarlas borra
+     * dato auditable que el comando no tiene por qué tocar.
+     *
+     * La ventana es la de la anonimización:
+     *
+     * - `marca > frontera`: se escribió DESPUÉS. La anonimización escribió sus
+     *   marcas antes de registrar su evidencia, así que una marca posterior es
+     *   gestión legítima. Se conserva tal cual, con su hora.
+     * - `marca < inicio del día de la frontera`: es de otro día. Lo único que
+     *   la persona anonimizada conserva es el DÍA (su `updated_at` quedó
+     *   truncado al día de la anonimización), así que una marca de otro día no
+     *   la correlaciona: bajarla al día solo destruye dato.
+     * - dentro de la ventana: la marca es de la anonimización (o de un hecho
+     *   del mismo día) y se trunca al día, que es el hecho auditable.
+     *
+     * Riesgo residual, declarado para la EIPD: si la anonimización cruzó la
+     * medianoche entre escribir su marca y registrar su evidencia, esa marca
+     * queda del día anterior y no se trunca. Es una ventana de milisegundos
+     * una vez cada tanto, y lo que queda es una hora suelta al lado del
+     * `updated_at` de la persona, que en los datos anteriores a la 1.27.1
+     * tampoco está truncado: el vínculo exacto sobrevive solo en ese caso. El
+     * vínculo por el día —que es el que ya queda declarado— no cambia.
+     *
      * Las que salen del grupo en el paso anterior no cuentan: dejan de estar
      * agrupadas, y su hora es la del hecho que registran. Se compara en PHP y
      * no con una función de fecha del motor por lo mismo que
      * `Bitacora::truncarMarcasFinas()`: DATE()/TIME() no se escriben igual en
      * SQLite que en MariaDB.
      *
-     * @param  array{evidencias: list<int>, desde: array<string, CarbonInterface>}  $fronteras
+     * LA FRONTERA PUEDE SER RECONSTRUIDA. Un grupo cuya evidencia nació dentro
+     * de la ventana quedó sin evidencia con referencia, o sea sin frontera
+     * directa; sin frontera, esa fila se saltaba entera y conservaba el sello
+     * exacto de la anonimización —la misma hora que queda en
+     * `personas.updated_at`—. La frontera se recupera del vínculo que la
+     * evidencia dejó (`datos->solicitud_id` → el `titular_ref` de la
+     * solicitud): ver `fronterasReconstruidas()`.
+     *
+     * La fila que sale del grupo en el paso anterior solo puede salir por la
+     * frontera DIRECTA —la evidencia con referencia es la que prueba que el
+     * grupo la agrupó mal—, así que la exclusión de arriba solo aplica a esa
+     * frontera: con la reconstruida, ninguna fila del grupo sale de él y todas
+     * sus marcas se juzgan por la ventana.
+     *
+     * @param  array{evidencias: list<int>, desde: array<string, CarbonInterface>, reconstruidas: array<string, CarbonInterface>}  $fronteras
      * @return list<array{tabla: string, id: int, valores: array<string, CarbonInterface>}>
      */
     private function marcasFinas(array $fronteras): array
@@ -266,9 +462,19 @@ class RepararAnonimizacionesCommand extends Command
                 ->orderBy('id')
                 ->chunkById(500, function ($filas) use ($tabla, $columnas, $fronteras, &$pendientes): void {
                     foreach ($filas as $fila) {
-                        $segundo = $fronteras['desde'][(string) $fila->titular_ref] ?? null;
+                        $directa = $fronteras['desde'][(string) $fila->titular_ref] ?? null;
+                        $frontera = $directa ?? $fronteras['reconstruidas'][(string) $fila->titular_ref] ?? null;
 
-                        if ($segundo !== null && $fila->created_at !== null && Carbon::parse((string) $fila->created_at)->gte($segundo)) {
+                        // Sin frontera no se sabe qué anonimización agrupó esa
+                        // fila: no se toca ninguna de sus marcas.
+                        if ($frontera === null) {
+                            continue;
+                        }
+
+                        // Las que salen del grupo en el paso anterior no
+                        // cuentan: dejan de estar agrupadas, y su hora es la del
+                        // hecho que registran.
+                        if ($directa !== null && $fila->created_at !== null && Carbon::parse((string) $fila->created_at)->gte($frontera)) {
                             continue;
                         }
 
@@ -280,7 +486,8 @@ class RepararAnonimizacionesCommand extends Command
                             }
 
                             $marca = Carbon::parse((string) $fila->{$columna});
-                            if ($marca->gt(now())) {
+
+                            if ($marca->gt($frontera) || $marca->lt($frontera->copy()->startOfDay())) {
                                 continue;
                             }
 

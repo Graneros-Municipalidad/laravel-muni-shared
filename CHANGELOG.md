@@ -21,6 +21,50 @@ Parche. Sin migraciones ni configuración nueva.
 - El guardia que el comando quita es ahora el de `privacidad_bitacora` y solo ese: es la única tabla a la que
   escribe a través del trigger (soltar la referencia de grupo), así que el guardia de `privacidad_textos` no se
   cae ni un segundo mientras se repara.
+- Los grupos cuya evidencia nació DENTRO de la ventana de la anonimización vuelven a neutralizar su marca. La
+  evidencia de esos grupos quedó sin `titular_ref` —es lo que pasa cuando el reloj cruza un segundo entre
+  `acoger()` y el registro de la evidencia—, así que el grupo se quedaba sin frontera y la fila conservaba el
+  sello exacto de la anonimización, la misma hora que queda en `personas.updated_at`: la correlación que la 1.27.1
+  vino a cortar quedaba viva. La frontera se reconstruye desde el vínculo que la propia evidencia dejó,
+  `datos->solicitud_id` → el `titular_ref` de la solicitud, y se le aplica la misma ventana que a los demás grupos.
+- Riesgo residual, para la EIPD: si la anonimización cruzó la medianoche entre escribir su marca y registrar su
+  evidencia, esa marca queda del día anterior y el comando no la trunca. Es una ventana de milisegundos.
+
+### Corregido
+
+- `privacidad:reparar-anonimizaciones` trunca al día marcas finas que la anonimización NO tocó. La pregunta que
+  ese comando tiene que responder es «¿la anonimización tocó esta marca?», y se hacía sobre `created_at` —la fila
+  agrupada— en vez de sobre la marca: una solicitud agrupada que se resolvía tres meses después (la hora en que
+  se le respondió al vecino) perdía su hora, y las marcas de un día anterior a la anonimización también. Ahora la
+  marca se compara con la frontera de la anonimización —el día de la frontera, hasta la frontera misma—, igual
+  que lo hace `Bitacora::truncarMarcasFinas()`.
+- Un grupo sin evidencia —no hay ninguna fila que lo respalde— no se toca: sin frontera no se sabe qué
+  anonimización lo agrupó, y truncar a ciegas baja al día la hora de un hecho de negocio que puede ser de hace
+  meses. La evidencia que sí existe pero quedó sin `titular_ref` no corre en ese caso: su frontera se
+  reconstruye, como cuenta arriba.
+
+### Qué se rompe al subir
+
+- `privacidad:reparar-anonimizaciones` cuenta menos marcas para truncar. Dejan de neutralizarse exactamente dos
+  cosas, y solo dos:
+  1. **Las marcas que quedan fuera de la ventana de la anonimización**: las escritas después de la frontera —la
+     hora en que se le respondió al vecino, si la solicitud se resolvió meses después— y las de un día anterior a
+     la frontera —un hecho de negocio de otro día—. Antes las bajaba al día y destruía esa hora; ahora las
+     conserva con su hora.
+  2. **Las marcas de los grupos sin ninguna evidencia**: sin evidencia no hay frontera, y sin frontera no se sabe
+     qué anonimización agrupó la fila, así que no se tocan. Antes se truncaban a ciegas.
+- Lo que NO deja de neutralizarse: los grupos cuya evidencia quedó sin `titular_ref` —la evidencia nació dentro de
+  la ventana— siguen neutralizando su marca, porque su frontera se reconstruye. Los grupos con evidencia y
+  referencia tampoco cambian: se neutralizan igual que antes.
+- Quien ya lo corrió con `--ejecutar` no recupera las horas perdidas (no quedan): a lo sumo, deja de perderlas en
+  las corridas siguientes.
+
+### Después de actualizar
+
+- Volver a correr `php artisan privacidad:reparar-anonimizaciones` en simulación. Si antes contaba marcas que
+  ahora no cuenta, son las de fuera de la ventana de la anonimización y las de los grupos sin evidencia: las dos
+  cosas que este comando ya no destruye.
+- No hay migración que correr: el SQL del trigger no cambió.
 
 ## [1.27.3] - 2026-12-04
 
