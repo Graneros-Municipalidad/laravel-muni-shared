@@ -27,6 +27,8 @@ Parche. Sin migraciones ni configuración nueva.
   sello exacto de la anonimización, la misma hora que queda en `personas.updated_at`: la correlación que la 1.27.1
   vino a cortar quedaba viva. La frontera se reconstruye desde el vínculo que la propia evidencia dejó,
   `datos->solicitud_id` → el `titular_ref` de la solicitud, y se le aplica la misma ventana que a los demás grupos.
+  **Solo se puede reconstruir si la evidencia lleva ese vínculo**: la de la supresión (`supresion.aplicada`) lo lleva;
+  la de la retención (`retencion.aplicada`) no, y sus grupos quedan sin tocar, con la hora exacta.
 - Riesgo residual, para la EIPD: si la anonimización cruzó la medianoche entre escribir su marca y registrar su
   evidencia, esa marca queda del día anterior y el comando no la trunca. Es una ventana de milisegundos.
 
@@ -40,8 +42,9 @@ Parche. Sin migraciones ni configuración nueva.
   que lo hace `Bitacora::truncarMarcasFinas()`.
 - Un grupo sin evidencia —no hay ninguna fila que lo respalde— no se toca: sin frontera no se sabe qué
   anonimización lo agrupó, y truncar a ciegas baja al día la hora de un hecho de negocio que puede ser de hace
-  meses. La evidencia que sí existe pero quedó sin `titular_ref` no corre en ese caso: su frontera se
-  reconstruye, como cuenta arriba.
+  meses. La evidencia que sí existe pero quedó sin `titular_ref` no corre en ese caso **si su frontera se puede
+  reconstruir**: la de la supresión sí (lleva `datos->solicitud_id`), la de la retención no, y sus grupos quedan
+  sin tocar.
 
 ### Qué se rompe al subir
 
@@ -54,8 +57,9 @@ Parche. Sin migraciones ni configuración nueva.
   2. **Las marcas de los grupos sin ninguna evidencia**: sin evidencia no hay frontera, y sin frontera no se sabe
      qué anonimización agrupó la fila, así que no se tocan. Antes se truncaban a ciegas.
 - Lo que NO deja de neutralizarse: los grupos cuya evidencia quedó sin `titular_ref` —la evidencia nació dentro de
-  la ventana— siguen neutralizando su marca, porque su frontera se reconstruye. Los grupos con evidencia y
-  referencia tampoco cambian: se neutralizan igual que antes.
+  la ventana— **y cuya frontera se puede reconstruir** (la de la supresión, que lleva `datos->solicitud_id`) siguen
+  neutralizando su marca. La evidencia de la retención no lleva ese vínculo: sus grupos quedan sin tocar, con la
+  hora exacta. Los grupos con evidencia y referencia tampoco cambian: se neutralizan igual que antes.
 - Quien ya lo corrió con `--ejecutar` no recupera las horas perdidas (no quedan): a lo sumo, deja de perderlas en
   las corridas siguientes.
 
