@@ -366,3 +366,64 @@ it('el candado se suelta al terminar la corrida', function () {
 
     expect(Cache::lock(RepararAnonimizacionesCommand::CANDADO, 60, 'otra-corrida')->get())->toBeTrue();
 });
+
+/**
+ * EL GUARDIA DE LA BITÁCORA.
+ *
+ * Soltar la referencia de grupo es la única escritura que el trigger prohíbe,
+ * así que hay que quitarlo para escribir a través de él. Lo que NO puede pasar
+ * es que el trigger se quede caído sin que nadie lo diga: la bitácora legal
+ * quedaría alterable en silencio.
+ */
+it('si la reposición del guardia falla una vez, la bitácora no queda sin trigger', function () {
+    $fallos = 0;
+
+    DB::connection()->beforeExecuting(function (string $query) use (&$fallos): void {
+        if ($fallos === 0 && str_contains(strtoupper($query), 'CREATE TRIGGER')) {
+            $fallos++;
+
+            throw new RuntimeException('Falla simulada al reponer el guardia.');
+        }
+    });
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    // El guardia volvió: una alteración prohibida sigue siendo rechazada.
+    expect(fn () => DB::table('privacidad_bitacora')->where('titular_ref', $this->r)->update(['titular_ref' => null]))
+        ->toThrow(QueryException::class);
+});
+
+it('solo quita el guardia de la tabla que tiene que escribir a través de él', function () {
+    // La ventana sin guardia es lo más chica posible: este comando escribe
+    // únicamente en `privacidad_bitacora`, así que el guardia de
+    // `privacidad_textos` no tiene por qué caerse ni un segundo.
+    $drops = [];
+
+    DB::connection()->beforeExecuting(function (string $query) use (&$drops): void {
+        if (str_contains(strtoupper($query), 'DROP TRIGGER')) {
+            $drops[] = $query;
+        }
+    });
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    expect(implode(' ', $drops))
+        ->toContain('privacidad_bitacora_inmutable_bu')
+        ->not->toContain('privacidad_textos_inmutable_bu');
+});
+
+it('si la reposición del guardia falla siempre, lo dice fuerte y no sale con éxito', function () {
+    DB::connection()->beforeExecuting(function (string $query): void {
+        if (str_contains(strtoupper($query), 'CREATE TRIGGER')) {
+            throw new RuntimeException('Falla simulada al reponer el guardia.');
+        }
+    });
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('guardia')
+        ->doesntExpectOutputToContain('Aplicado.')
+        ->assertFailed();
+
+    // Los cambios sí se aplicaron; lo que no se pudo reponer fue el guardia.
+    expect(DB::table('privacidad_bitacora')->where('evento', 'retencion.aplicada')->value('titular_ref'))->toBeNull();
+});

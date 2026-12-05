@@ -6,11 +6,13 @@ use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Cache\Factory as Cache;
 use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Database\Connection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Muni\Shared\Privacidad\Bitacora;
 use Muni\Shared\Privacidad\InmutabilidadEnBaseDeDatos;
+use Throwable;
 
 /**
  * Repara las anonimizaciones hechas antes de que la frontera de
@@ -43,6 +45,12 @@ use Muni\Shared\Privacidad\InmutabilidadEnBaseDeDatos;
  * repara, el trigger de inmutabilidad de la bitácora está quitado, y dos
  * corridas a la vez podrían volver a ponerlo una mientras la otra todavía lo
  * necesita quitado, o dejar la bitácora sin guardia más tiempo del necesario.
+ *
+ * El guardia que se quita es el de `privacidad_bitacora` y solo ese —soltar la
+ * referencia de grupo es la única escritura que el trigger prohíbe, y la
+ * única que este comando hace a través de él—, y se repone en un `try/catch`
+ * propio: si la reposición falla, la bitácora legal no puede quedar sin
+ * guardia en silencio, así que el comando lo dice fuerte y sale con error.
  */
 class RepararAnonimizacionesCommand extends Command
 {
@@ -58,6 +66,25 @@ class RepararAnonimizacionesCommand extends Command
 
     /** @var list<string> */
     private const EVIDENCIAS = ['retencion.aplicada', 'supresion.aplicada'];
+
+    /**
+     * La única tabla cuyo guardia hay que quitar: soltar la referencia de
+     * grupo es un cambio de un valor a NULL, y el trigger lo prohíbe (la
+     * referencia se escribe una sola vez y no se borra).
+     *
+     * `privacidad_textos` NO entra acá: este comando no escribe en esa tabla,
+     * así que su guardia no tiene por qué caerse ni un segundo.
+     */
+    private const TABLA_CON_GUARDIA = 'privacidad_bitacora';
+
+    /**
+     * Cuántas veces se intenta reponer el guardia antes de rendirse.
+     *
+     * Un fallo transitorio —una conexión que se cae, un deadlock— no puede
+     * dejar la bitácora legal sin guardia: se reintenta y, si aun así no se
+     * repone, el comando avisa y sale con error.
+     */
+    private const INTENTOS_GUARDIA = 3;
 
     /**
      * Marcas que este comando sí puede reparar de versiones anteriores.
@@ -133,7 +160,13 @@ class RepararAnonimizacionesCommand extends Command
         }
 
         if ($filas + $marcas > 0) {
-            $this->aplicar($bitacora, $aSoltar, $aTruncar, $filas, $marcas);
+            if (! $this->aplicar($bitacora, $aSoltar, $aTruncar, $filas, $marcas)) {
+                // El guardia de la bitácora no se pudo reponer. Los cambios se
+                // aplicaron, pero la evidencia legal quedó sin trigger: eso se
+                // dice con un error, no con un «Aplicado.». El aviso concreto
+                // ya salió en reponerGuardia().
+                return self::FAILURE;
+            }
         }
 
         $this->info('Aplicado.');
@@ -277,16 +310,28 @@ class RepararAnonimizacionesCommand extends Command
      * un DROP/CREATE TRIGGER hace commit implícito; los datos van dentro, para
      * que la reparación y su constancia queden juntas o no queden.
      *
+     * El guardia que se quita es el de UNA tabla —`privacidad_bitacora`— y
+     * solo ese: es la única que este comando escribe a través del trigger, y
+     * `privacidad_textos` no tiene por qué quedarse sin guardia ni un segundo
+     * mientras se repara.
+     *
+     * La ventana sin guardia no se puede achicar más sin romper el diseño: el
+     * DDL tiene que quedar fuera de la transacción (en MariaDB hace commit
+     * implícito) y los datos tienen que ir dentro (si no, la reparación y su
+     * constancia dejan de ser una cosa sola). Lo que sí se puede es que la
+     * reposición no falle en silencio, y eso lo hace `reponerGuardia()`.
+     *
      * @param  array<string, list<int>>  $aSoltar
      * @param  list<array{tabla: string, id: int, valores: array<string, CarbonInterface>}>  $aTruncar
      */
-    private function aplicar(Bitacora $bitacora, array $aSoltar, array $aTruncar, int $filas, int $marcas): void
+    private function aplicar(Bitacora $bitacora, array $aSoltar, array $aTruncar, int $filas, int $marcas): bool
     {
         $conexion = DB::connection();
         $guardia = InmutabilidadEnBaseDeDatos::soporta($conexion->getDriverName());
+        $reposto = true;
 
         if ($guardia) {
-            InmutabilidadEnBaseDeDatos::desproteger($conexion);
+            InmutabilidadEnBaseDeDatos::desprotegerTabla($conexion, self::TABLA_CON_GUARDIA);
         }
 
         try {
@@ -310,8 +355,58 @@ class RepararAnonimizacionesCommand extends Command
             });
         } finally {
             if ($guardia) {
-                InmutabilidadEnBaseDeDatos::proteger($conexion);
+                $reposto = $this->reponerGuardia($conexion);
             }
         }
+
+        return $reposto;
+    }
+
+    /**
+     * Repone el guardia de la bitácora y avisa si no se pudo.
+     *
+     * Sin esto, un fallo de la reposición dejaba la bitácora legal alterable
+     * SIN QUE NADIE SE ENTERARA: el `finally` reventaba, el comando moría, y
+     * el trigger se quedaba caído para siempre. Ahora el fallo se reintenta
+     * (un corte de conexión no puede condenar a la evidencia) y, si aun así no
+     * se repone, el comando lo dice fuerte, lo deja en el log y sale con
+     * error: un guardia caído es cosa que un operador tiene que saber, no algo
+     * que puede quedar en silencio.
+     */
+    private function reponerGuardia(Connection $conexion): bool
+    {
+        for ($intento = 1; $intento <= self::INTENTOS_GUARDIA; $intento++) {
+            try {
+                InmutabilidadEnBaseDeDatos::protegerTabla($conexion, self::TABLA_CON_GUARDIA);
+
+                if ($intento > 1) {
+                    logger()?->warning(
+                        'El guardia de inmutabilidad de privacidad_bitacora se repuso recién al intento '.$intento.'.',
+                    );
+                }
+
+                return true;
+            } catch (Throwable $e) {
+                logger()?->critical(
+                    'No se pudo reponer el guardia de inmutabilidad de privacidad_bitacora '
+                    .'(intento '.$intento.' de '.self::INTENTOS_GUARDIA.').',
+                    ['exception' => $e],
+                );
+
+                if ($intento < self::INTENTOS_GUARDIA) {
+                    usleep(250000);
+                }
+            }
+        }
+
+        $this->warn(
+            'ATENCIÓN: los cambios SE APLICARON, pero el guardia de inmutabilidad de '.self::TABLA_CON_GUARDIA
+            .' NO se pudo reponer: la bitácora legal quedó SIN trigger append-only, y cualquiera que pueda escribir '
+            .'en ella puede alterarla sin que el motor lo rechace. Repónelo antes de seguir '
+            .'(php artisan tinker → InmutabilidadEnBaseDeDatos::proteger(DB::connection())), '
+            .'y revisa qué se pudo alterar mientras estuvo sin guardia.',
+        );
+
+        return false;
     }
 }

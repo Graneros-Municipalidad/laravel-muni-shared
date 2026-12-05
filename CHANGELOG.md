@@ -7,9 +7,22 @@ hay que hacer después de actualizar, no solo qué se agregó.
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 Versionado: [SemVer](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [1.27.4] - 2026-12-05
 
-Se publicará como **1.27.3** (parche).
+Parche. Sin migraciones ni configuración nueva.
+
+### Seguridad
+
+- `privacidad:reparar-anonimizaciones` ya no puede dejar la bitácora legal sin guardia en silencio. La reposición
+  del trigger append-only va en su propio `try/catch`, se reintenta (un corte de conexión no puede condenar a la
+  evidencia) y, si aun así no se repone, el comando lo dice fuerte —con el aviso de qué reponer— y sale con error.
+  Antes, un fallo de la reposición mataba el comando y dejaba `privacidad_bitacora` alterable para siempre, sin
+  que nadie se enterara.
+- El guardia que el comando quita es ahora el de `privacidad_bitacora` y solo ese: es la única tabla a la que
+  escribe a través del trigger (soltar la referencia de grupo), así que el guardia de `privacidad_textos` no se
+  cae ni un segundo mientras se repara.
+
+## [1.27.3] - 2026-12-04
 
 ### Cambiado
 
