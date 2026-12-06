@@ -4,6 +4,7 @@ namespace Muni\Shared\Privacidad\Console;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
+use Muni\Shared\Privacidad\DelegadoDeProteccion;
 use Muni\Shared\Privacidad\Modelos\DecisionAutomatizada;
 use Muni\Shared\Privacidad\Modelos\Encargado;
 use Muni\Shared\Privacidad\Modelos\Finalidad;
@@ -59,7 +60,10 @@ class ExportarRatCommand extends Command
             $this->line(json_encode([
                 'sistema' => $sistema,
                 'generado_en' => now()->toIso8601String(),
-                'responsable' => config('privacidad.responsable'),
+                'responsable' => [
+                    ...(array) config('privacidad.responsable', []),
+                    'delegado' => DelegadoDeProteccion::paraDocumento(config('privacidad.responsable.delegado')),
+                ],
                 'finalidades' => $finalidades->map(fn (Finalidad $f): array => [
                     'codigo' => $f->codigo,
                     'nombre' => $f->nombre,
@@ -233,6 +237,8 @@ class ExportarRatCommand extends Command
      * pero vacía en el `.env` (`PRIVACIDAD_CONTACTO=`) se ve idéntica a
      * configurada para quien solo lee el archivo; acá se comprueba el valor
      * resuelto, no si la variable existe.
+     *
+     * El delegado se evalúa con DelegadoDeProteccion::designado(): vacío o «por designar» siguen contando como faltante.
      */
     private function responsableIncompleto(): ?string
     {
@@ -241,11 +247,13 @@ class ExportarRatCommand extends Command
         $campos = [
             'nombre' => 'nombre del responsable',
             'contacto' => 'contacto para ejercer derechos',
-            'delegado' => 'delegado de protección de datos',
+            'delegado' => 'delegado de protección de datos (pendiente de designación por decreto municipal; mientras tanto los documentos dicen «'.DelegadoDeProteccion::POR_DESIGNAR.'»)',
         ];
 
         $faltantes = collect($campos)
-            ->filter(fn (string $etiqueta, string $clave): bool => blank($responsable[$clave] ?? null))
+            ->filter(fn (string $etiqueta, string $clave): bool => $clave === 'delegado'
+                ? DelegadoDeProteccion::designado($responsable[$clave] ?? null) === null
+                : blank($responsable[$clave] ?? null))
             ->values();
 
         if ($faltantes->isEmpty()) {
