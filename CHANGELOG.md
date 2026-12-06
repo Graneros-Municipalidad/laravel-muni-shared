@@ -7,9 +7,103 @@ hay que hacer después de actualizar, no solo qué se agregó.
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 Versionado: [SemVer](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [1.28.0] - 2026-12-06
 
-Se publicará como **1.27.3** (parche).
+Menor: sin migraciones ni configuración nueva.
+
+### Añadido
+
+- `Muni\Shared\Privacidad\DelegadoDeProteccion`: decide en un solo lugar si el delegado de protección de datos
+  está designado. `designado($valor)` devuelve el nombre recortado, o `null` si `PRIVACIDAD_DELEGADO` está
+  ausente, vacía, en blanco o dice «por designar» (sin distinguir mayúsculas); `paraDocumento($valor)` devuelve
+  el nombre o la leyenda `DelegadoDeProteccion::POR_DESIGNAR`.
+
+### Cambiado
+
+- El delegado lo designa la Municipalidad por decreto. Mientras no exista, la copia de datos que se le entrega
+  al titular (`ExportacionDeDatos`) y el RAT en JSON (`privacidad:rat --json`) dicen «por designar» en
+  `responsable.delegado`, en vez de `""` o `null`.
+- `privacidad:diagnostico` y la advertencia del RAT siguen contando al delegado como pendiente —también si el
+  `.env` dice literalmente «por designar»— y ahora lo explican como pendiente de designación por decreto.
+
+### Qué se rompe al subir
+
+- `responsable.delegado` ya no viene `""` ni `null` en la copia al titular ni en el RAT en JSON: viene
+  «por designar». Quien decida «falta el delegado» con `blank()` o `=== ''` sobre esos documentos lo dará por
+  designado; debe usar `DelegadoDeProteccion::designado()`. El 2026-12-06 se revisaron `laravel-arcop-panel` y
+  `laravel-muni-ui` en clones locales de `develop` del 2026-10-24, que pueden estar desfasados, y ninguno leía
+  el delegado. Los demás consumidores no se revisaron. Como sus constraints `^1.x` ya admiten la 1.28.0, el
+  cambio les llega con el próximo `composer update`: hay que revisarlos antes de publicar el tag.
+
+### Qué hacer al subir
+
+- Cuando exista el decreto, poner el nombre en `PRIVACIDAD_DELEGADO`. Escribir «por designar» ahí no lo da por
+  designado: el diagnóstico sigue reprobando.
+
+## [1.27.4] - 2026-12-05
+
+Parche. Sin migraciones ni configuración nueva.
+
+### Seguridad
+
+- `privacidad:reparar-anonimizaciones` ya no puede dejar la bitácora legal sin guardia en silencio. La reposición
+  del trigger append-only va en su propio `try/catch`, se reintenta (un corte de conexión no puede condenar a la
+  evidencia) y, si aun así no se repone, el comando lo dice fuerte —con el aviso de qué reponer— y sale con error.
+  Antes, un fallo de la reposición mataba el comando y dejaba `privacidad_bitacora` alterable para siempre, sin
+  que nadie se enterara.
+- El guardia que el comando quita es ahora el de `privacidad_bitacora` y solo ese: es la única tabla a la que
+  escribe a través del trigger (soltar la referencia de grupo), así que el guardia de `privacidad_textos` no se
+  cae ni un segundo mientras se repara.
+- Los grupos cuya evidencia nació DENTRO de la ventana de la anonimización vuelven a neutralizar su marca. La
+  evidencia de esos grupos quedó sin `titular_ref` —es lo que pasa cuando el reloj cruza un segundo entre
+  `acoger()` y el registro de la evidencia—, así que el grupo se quedaba sin frontera y la fila conservaba el
+  sello exacto de la anonimización, la misma hora que queda en `personas.updated_at`: la correlación que la 1.27.1
+  vino a cortar quedaba viva. La frontera se reconstruye desde el vínculo que la propia evidencia dejó,
+  `datos->solicitud_id` → el `titular_ref` de la solicitud, y se le aplica la misma ventana que a los demás grupos.
+  **Solo se puede reconstruir si la evidencia lleva ese vínculo**: la de la supresión (`supresion.aplicada`) lo lleva;
+  la de la retención (`retencion.aplicada`) no, y sus grupos quedan sin tocar, con la hora exacta.
+- Riesgo residual, para la EIPD: si la anonimización cruzó la medianoche entre escribir su marca y registrar su
+  evidencia, esa marca queda del día anterior y el comando no la trunca. Es una ventana de milisegundos.
+
+### Corregido
+
+- `privacidad:reparar-anonimizaciones` trunca al día marcas finas que la anonimización NO tocó. La pregunta que
+  ese comando tiene que responder es «¿la anonimización tocó esta marca?», y se hacía sobre `created_at` —la fila
+  agrupada— en vez de sobre la marca: una solicitud agrupada que se resolvía tres meses después (la hora en que
+  se le respondió al vecino) perdía su hora, y las marcas de un día anterior a la anonimización también. Ahora la
+  marca se compara con la frontera de la anonimización —el día de la frontera, hasta la frontera misma—, igual
+  que lo hace `Bitacora::truncarMarcasFinas()`.
+- Un grupo sin evidencia —no hay ninguna fila que lo respalde— no se toca: sin frontera no se sabe qué
+  anonimización lo agrupó, y truncar a ciegas baja al día la hora de un hecho de negocio que puede ser de hace
+  meses. La evidencia que sí existe pero quedó sin `titular_ref` no corre en ese caso **si su frontera se puede
+  reconstruir**: la de la supresión sí (lleva `datos->solicitud_id`), la de la retención no, y sus grupos quedan
+  sin tocar.
+
+### Qué se rompe al subir
+
+- `privacidad:reparar-anonimizaciones` cuenta menos marcas para truncar. Dejan de neutralizarse exactamente dos
+  cosas, y solo dos:
+  1. **Las marcas que quedan fuera de la ventana de la anonimización**: las escritas después de la frontera —la
+     hora en que se le respondió al vecino, si la solicitud se resolvió meses después— y las de un día anterior a
+     la frontera —un hecho de negocio de otro día—. Antes las bajaba al día y destruía esa hora; ahora las
+     conserva con su hora.
+  2. **Las marcas de los grupos sin ninguna evidencia**: sin evidencia no hay frontera, y sin frontera no se sabe
+     qué anonimización agrupó la fila, así que no se tocan. Antes se truncaban a ciegas.
+- Lo que NO deja de neutralizarse: los grupos cuya evidencia quedó sin `titular_ref` —la evidencia nació dentro de
+  la ventana— **y cuya frontera se puede reconstruir** (la de la supresión, que lleva `datos->solicitud_id`) siguen
+  neutralizando su marca. La evidencia de la retención no lleva ese vínculo: sus grupos quedan sin tocar, con la
+  hora exacta. Los grupos con evidencia y referencia tampoco cambian: se neutralizan igual que antes.
+- Quien ya lo corrió con `--ejecutar` no recupera las horas perdidas (no quedan): a lo sumo, deja de perderlas en
+  las corridas siguientes.
+
+### Después de actualizar
+
+- Volver a correr `php artisan privacidad:reparar-anonimizaciones` en simulación. Si antes contaba marcas que
+  ahora no cuenta, son las de fuera de la ventana de la anonimización y las de los grupos sin evidencia: las dos
+  cosas que este comando ya no destruye.
+- No hay migración que correr: el SQL del trigger no cambió.
+
+## [1.27.3] - 2026-12-04
 
 ### Cambiado
 

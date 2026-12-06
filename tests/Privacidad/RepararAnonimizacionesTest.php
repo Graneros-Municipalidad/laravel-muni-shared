@@ -84,6 +84,39 @@ beforeEach(function () {
     $this->volcado = fn () => collect(['privacidad_bitacora', 'privacidad_solicitudes', 'privacidad_consentimientos', 'privacidad_informaciones', 'privacidad_bloqueos'])
         ->mapWithKeys(fn (string $tabla) => [$tabla => DB::table($tabla)->orderBy('id')->get()->map(fn ($fila) => (array) $fila)->all()])
         ->all();
+
+    // Un grupo con SU propia frontera, para que las pruebas de la ventana
+    // puedan hablar de meses antes y de meses después sin depender de la
+    // frontera de noviembre del `beforeEach`.
+    $this->grupo = function (string $frontera, array $solicitud): int {
+        $ref = Str::random(32);
+
+        DB::table('privacidad_bitacora')->insert([
+            'sistema' => 'discapacidad',
+            'evento' => 'retencion.aplicada',
+            'titular_type' => 'persona',
+            'titular_id' => null,
+            'titular_ref' => $ref,
+            'datos' => '{}',
+            'user_id' => null,
+            'ocurrido_en' => $frontera,
+            'created_at' => $frontera,
+            'updated_at' => $frontera,
+        ]);
+
+        return DB::table('privacidad_solicitudes')->insertGetId(array_merge([
+            'sistema' => 'discapacidad',
+            'titular_type' => 'persona',
+            'titular_id' => null,
+            'titular_ref' => $ref,
+            'tipo' => 'supresion',
+            'estado' => 'acogida',
+            'recibida_en' => '2026-06-01 09:00:00',
+            'vence_en' => '2026-07-31 09:00:00',
+            'detalle' => '[suprimido al anonimizar]',
+            'verificacion_identidad' => '{}',
+        ], $solicitud));
+    };
 });
 
 it('sin --ejecutar solo cuenta, no publica referencias y no cambia nada', function () {
@@ -365,4 +398,211 @@ it('el candado se suelta al terminar la corrida', function () {
     $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
 
     expect(Cache::lock(RepararAnonimizacionesCommand::CANDADO, 60, 'otra-corrida')->get())->toBeTrue();
+});
+
+/**
+ * LA MARCA CONTRA LA FRONTERA, NO `created_at`.
+ *
+ * La pregunta que el comando tiene que responder no es «¿esta fila nació
+ * dentro de la anonimización?» sino «¿la anonimización TOCÓ esta marca?». Con
+ * la pregunta equivocada, el comando borraba horas que no eran suyas: la
+ * respuesta al vecino, escrita meses después, y los hechos de un día anterior.
+ */
+it('no trunca una marca escrita después de la anonimización: la hora de la respuesta al vecino se conserva', function () {
+    // Anonimización de agosto; la solicitud se resuelve en octubre, tres meses
+    // después. Esa hora es CUÁNDO se le respondió al vecino: un dato auditable
+    // del expediente, no un rastro de la anonimización.
+    $id = ($this->grupo)('2026-08-01 10:00:00', [
+        'resuelta_en' => '2026-10-15 10:23:47',
+        'created_at' => '2026-07-01 09:00:00',
+        'updated_at' => '2026-10-15 10:23:47',
+    ]);
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('Marcas de tiempo a truncar al día: 3')
+        ->assertSuccessful();
+
+    $solicitud = DB::table('privacidad_solicitudes')->where('id', $id)->first();
+
+    expect($solicitud->resuelta_en)->toBe('2026-10-15 10:23:47')
+        ->and($solicitud->updated_at)->toBe('2026-10-15 10:23:47');
+});
+
+it('no trunca una marca de un día anterior a la anonimización: es un hecho de otro día', function () {
+    // La fila se escribió en junio; la anonimización es de agosto. La hora de
+    // junio no la correlaciona con la persona (su `updated_at` quedó truncado
+    // al día de la anonimización), así que bajarla al día solo destruye dato.
+    $id = ($this->grupo)('2026-08-01 10:00:00', [
+        'resuelta_en' => '2026-06-15 14:07:33',
+        'created_at' => '2026-06-01 09:00:00',
+        'updated_at' => '2026-06-15 14:07:33',
+    ]);
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('Marcas de tiempo a truncar al día: 3')
+        ->assertSuccessful();
+
+    $solicitud = DB::table('privacidad_solicitudes')->where('id', $id)->first();
+
+    expect($solicitud->resuelta_en)->toBe('2026-06-15 14:07:33')
+        ->and($solicitud->updated_at)->toBe('2026-06-15 14:07:33');
+});
+
+/**
+ * EL GRUPO SIN EVIDENCIA CON REFERENCIA.
+ *
+ * El caso real, con el orden exacto de `Supresiones::suprimirTodo()`:
+ * `acoger()` sella la solicitud con la HORA EXACTA de la anonimización, después
+ * se registra la evidencia `supresion.aplicada`, después va `desvincular()`. Si
+ * el reloj cruza un segundo entre `acoger()` y el registro, esa evidencia nace
+ * DENTRO de la ventana de la anonimización: `desvincular()` la barre y la deja
+ * SIN `titular_ref`. El grupo se queda entonces sin ninguna evidencia con
+ * referencia, o sea sin frontera recuperable.
+ *
+ * Con el criterio de «la marca contra la frontera», ese grupo entero se saltaba:
+ * la fila conservaba el sello exacto —la misma hora que queda en
+ * `personas.updated_at`— y la correlación que la 1.27.1 vino a cortar quedaba
+ * viva.
+ */
+it('neutraliza la marca exacta de un grupo cuya evidencia nació dentro de la ventana sin referencia', function () {
+    $ref = Str::random(32);
+
+    $solicitudId = DB::table('privacidad_solicitudes')->insertGetId([
+        'sistema' => 'discapacidad',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => $ref,
+        'tipo' => 'supresion',
+        'estado' => 'acogida',
+        'recibida_en' => '2026-10-29 09:00:00',
+        'vence_en' => '2026-11-28 09:00:00',
+        // La hora EXACTA de la anonimización: lo que `acoger()` estampa.
+        'resuelta_en' => '2026-11-01 14:23:05',
+        'detalle' => '[suprimido al anonimizar]',
+        'verificacion_identidad' => '{}',
+        'created_at' => '2026-10-29 09:00:00',
+        'updated_at' => '2026-11-01 14:23:05',
+    ]);
+
+    // La evidencia nació un segundo después: dentro de la ventana, así que
+    // `desvincular()` la dejó sin `titular_ref`. Es la única pista de a qué
+    // anonimización pertenece el grupo, y viaja en `datos->solicitud_id`.
+    DB::table('privacidad_bitacora')->insert([
+        'sistema' => 'discapacidad',
+        'evento' => 'supresion.aplicada',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => null,
+        'datos' => json_encode(['solicitud_id' => $solicitudId, 'finalidades' => ['registro_comunal']]),
+        'user_id' => null,
+        'ocurrido_en' => '2026-11-01 14:23:06',
+        'created_at' => '2026-11-01 14:23:06',
+        'updated_at' => '2026-11-01 14:23:06',
+    ]);
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    $solicitud = DB::table('privacidad_solicitudes')->where('id', $solicitudId)->first();
+
+    expect($solicitud->resuelta_en)->toBe('2026-11-01 00:00:00')
+        ->and($solicitud->updated_at)->toBe('2026-11-01 00:00:00')
+        // La fila sigue en su grupo: la reparación no desagrupa.
+        ->and($solicitud->titular_ref)->toBe($ref);
+});
+
+/**
+ * EL GRUPO SIN NINGUNA EVIDENCIA.
+ *
+ * Sin evidencia no hay frontera, y sin frontera no se sabe qué anonimización
+ * agrupó la fila: truncar a ciegas bajaría al día la hora de un hecho de
+ * negocio que puede ser de hace meses. La fila se deja como está.
+ *
+ * Es el otro lado del arreglo de arriba: la frontera se RECONSTRUYE cuando se
+ * puede (por `datos->solicitud_id`), y cuando no se puede, la fila no se toca.
+ */
+it('no toca un grupo sin ninguna evidencia: sin frontera no hay ventana que aplicarle', function () {
+    $id = DB::table('privacidad_solicitudes')->insertGetId([
+        'sistema' => 'discapacidad',
+        'titular_type' => 'persona',
+        'titular_id' => null,
+        'titular_ref' => Str::random(32),
+        'tipo' => 'supresion',
+        'estado' => 'acogida',
+        'recibida_en' => '2026-10-29 09:00:00',
+        'vence_en' => '2026-11-28 09:00:00',
+        'resuelta_en' => '2026-11-01 14:23:05',
+        'detalle' => '[suprimido al anonimizar]',
+        'verificacion_identidad' => '{}',
+        'created_at' => '2026-10-29 09:00:00',
+        'updated_at' => '2026-11-01 14:23:05',
+    ]);
+
+    // Ninguna evidencia para este grupo: ni con referencia ni sin ella.
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    $solicitud = DB::table('privacidad_solicitudes')->where('id', $id)->first();
+
+    expect($solicitud->resuelta_en)->toBe('2026-11-01 14:23:05')
+        ->and($solicitud->updated_at)->toBe('2026-11-01 14:23:05');
+});
+
+/**
+ * EL GUARDIA DE LA BITÁCORA.
+ *
+ * Soltar la referencia de grupo es la única escritura que el trigger prohíbe,
+ * así que hay que quitarlo para escribir a través de él. Lo que NO puede pasar
+ * es que el trigger se quede caído sin que nadie lo diga: la bitácora legal
+ * quedaría alterable en silencio.
+ */
+it('si la reposición del guardia falla una vez, la bitácora no queda sin trigger', function () {
+    $fallos = 0;
+
+    DB::connection()->beforeExecuting(function (string $query) use (&$fallos): void {
+        if ($fallos === 0 && str_contains(strtoupper($query), 'CREATE TRIGGER')) {
+            $fallos++;
+
+            throw new RuntimeException('Falla simulada al reponer el guardia.');
+        }
+    });
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    // El guardia volvió: una alteración prohibida sigue siendo rechazada.
+    expect(fn () => DB::table('privacidad_bitacora')->where('titular_ref', $this->r)->update(['titular_ref' => null]))
+        ->toThrow(QueryException::class);
+});
+
+it('solo quita el guardia de la tabla que tiene que escribir a través de él', function () {
+    // La ventana sin guardia es lo más chica posible: este comando escribe
+    // únicamente en `privacidad_bitacora`, así que el guardia de
+    // `privacidad_textos` no tiene por qué caerse ni un segundo.
+    $drops = [];
+
+    DB::connection()->beforeExecuting(function (string $query) use (&$drops): void {
+        if (str_contains(strtoupper($query), 'DROP TRIGGER')) {
+            $drops[] = $query;
+        }
+    });
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])->assertSuccessful();
+
+    expect(implode(' ', $drops))
+        ->toContain('privacidad_bitacora_inmutable_bu')
+        ->not->toContain('privacidad_textos_inmutable_bu');
+});
+
+it('si la reposición del guardia falla siempre, lo dice fuerte y no sale con éxito', function () {
+    DB::connection()->beforeExecuting(function (string $query): void {
+        if (str_contains(strtoupper($query), 'CREATE TRIGGER')) {
+            throw new RuntimeException('Falla simulada al reponer el guardia.');
+        }
+    });
+
+    $this->artisan('privacidad:reparar-anonimizaciones', ['--ejecutar' => true])
+        ->expectsOutputToContain('guardia')
+        ->doesntExpectOutputToContain('Aplicado.')
+        ->assertFailed();
+
+    // Los cambios sí se aplicaron; lo que no se pudo reponer fue el guardia.
+    expect(DB::table('privacidad_bitacora')->where('evento', 'retencion.aplicada')->value('titular_ref'))->toBeNull();
 });

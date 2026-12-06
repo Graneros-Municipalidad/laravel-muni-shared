@@ -3,6 +3,7 @@
 namespace Muni\Shared\Privacidad;
 
 use Illuminate\Database\Connection;
+use InvalidArgumentException;
 
 /**
  * Guardia de inmutabilidad en el motor, para las dos tablas de evidencia.
@@ -180,9 +181,38 @@ final class InmutabilidadEnBaseDeDatos
         }
 
         foreach (array_keys(self::MENSAJES) as $tabla) {
-            $conexion->unprepared(self::sqlDeBorrado($tabla));
-            $conexion->unprepared(self::sqlDeCreacion($driver, $tabla, self::MENSAJES[$tabla]));
+            self::protegerTabla($conexion, $tabla);
         }
+    }
+
+    /**
+     * Instala el guardia de UNA tabla.
+     *
+     * Existe para que quien tenga que escribir A TRAVÉS del guardia —que es lo
+     * único que el trigger prohíbe— pueda quitarlo solo de esa tabla y
+     * reponerlo después, sin dejar el resto de la evidencia sin guardia
+     * mientras tanto. Y para que reponer una tabla no dependa de que las
+     * demás se repongan bien: la bitácora legal es la que no puede quedarse
+     * sin trigger en silencio.
+     */
+    public static function protegerTabla(Connection $conexion, string $tabla): void
+    {
+        if (! isset(self::MENSAJES[$tabla])) {
+            throw new InvalidArgumentException("La tabla «{$tabla}» no tiene guardia de inmutabilidad en este módulo.");
+        }
+
+        if (! self::soporta($driver = $conexion->getDriverName())) {
+            logger()?->warning(
+                "El módulo de privacidad no instaló el guardia de inmutabilidad de «{$tabla}»: el driver «{$driver}» no tiene SQL propio. "
+                .'Las tablas de evidencia quedan protegidas solo por los eventos del modelo, que las escrituras '
+                .'masivas del query builder no disparan.',
+            );
+
+            return;
+        }
+
+        $conexion->unprepared(self::sqlDeBorrado($tabla));
+        $conexion->unprepared(self::sqlDeCreacion($driver, $tabla, self::MENSAJES[$tabla]));
     }
 
     /**
@@ -200,8 +230,28 @@ final class InmutabilidadEnBaseDeDatos
         }
 
         foreach (array_keys(self::MENSAJES) as $tabla) {
-            $conexion->unprepared(self::sqlDeBorrado($tabla));
+            self::desprotegerTabla($conexion, $tabla);
         }
+    }
+
+    /**
+     * Quita el guardia de UNA tabla.
+     *
+     * Contrapartida exacta de `protegerTabla()`: se quita el trigger solo de la
+     * tabla que hay que escribir a través de él, y el resto sigue guardado
+     * mientras tanto.
+     */
+    public static function desprotegerTabla(Connection $conexion, string $tabla): void
+    {
+        if (! isset(self::MENSAJES[$tabla])) {
+            throw new InvalidArgumentException("La tabla «{$tabla}» no tiene guardia de inmutabilidad en este módulo.");
+        }
+
+        if (! self::soporta($conexion->getDriverName())) {
+            return;
+        }
+
+        $conexion->unprepared(self::sqlDeBorrado($tabla));
     }
 
     public static function soporta(string $driver): bool

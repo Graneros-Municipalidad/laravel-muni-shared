@@ -81,7 +81,7 @@ class ExportacionDeDatos
             'responsable' => [
                 'nombre' => (string) config('privacidad.responsable.nombre'),
                 'contacto' => (string) config('privacidad.responsable.contacto'),
-                'delegado' => (string) config('privacidad.responsable.delegado'),
+                'delegado' => DelegadoDeProteccion::paraDocumento(config('privacidad.responsable.delegado')),
             ],
             'titular' => [
                 'nombre' => $titular->titularNombre(),
