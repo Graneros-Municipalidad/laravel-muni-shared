@@ -7,6 +7,39 @@ hay que hacer después de actualizar, no solo qué se agregó.
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 Versionado: [SemVer](https://semver.org/lang/es/).
 
+## [1.28.0] - 2026-12-06
+
+Menor: sin migraciones ni configuración nueva.
+
+### Añadido
+
+- `Muni\Shared\Privacidad\DelegadoDeProteccion`: decide en un solo lugar si el delegado de protección de datos
+  está designado. `designado($valor)` devuelve el nombre recortado, o `null` si `PRIVACIDAD_DELEGADO` está
+  ausente, vacía, en blanco o dice «por designar» (sin distinguir mayúsculas); `paraDocumento($valor)` devuelve
+  el nombre o la leyenda `DelegadoDeProteccion::POR_DESIGNAR`.
+
+### Cambiado
+
+- El delegado lo designa la Municipalidad por decreto. Mientras no exista, la copia de datos que se le entrega
+  al titular (`ExportacionDeDatos`) y el RAT en JSON (`privacidad:rat --json`) dicen «por designar» en
+  `responsable.delegado`, en vez de `""` o `null`.
+- `privacidad:diagnostico` y la advertencia del RAT siguen contando al delegado como pendiente —también si el
+  `.env` dice literalmente «por designar»— y ahora lo explican como pendiente de designación por decreto.
+
+### Qué se rompe al subir
+
+- `responsable.delegado` ya no viene `""` ni `null` en la copia al titular ni en el RAT en JSON: viene
+  «por designar». Quien decida «falta el delegado» con `blank()` o `=== ''` sobre esos documentos lo dará por
+  designado; debe usar `DelegadoDeProteccion::designado()`. El 2026-12-06 se revisaron `laravel-arcop-panel` y
+  `laravel-muni-ui` en clones locales de `develop` del 2026-10-24, que pueden estar desfasados, y ninguno leía
+  el delegado. Los demás consumidores no se revisaron. Como sus constraints `^1.x` ya admiten la 1.28.0, el
+  cambio les llega con el próximo `composer update`: hay que revisarlos antes de publicar el tag.
+
+### Qué hacer al subir
+
+- Cuando exista el decreto, poner el nombre en `PRIVACIDAD_DELEGADO`. Escribir «por designar» ahí no lo da por
+  designado: el diagnóstico sigue reprobando.
+
 ## [1.27.4] - 2026-12-05
 
 Parche. Sin migraciones ni configuración nueva.
