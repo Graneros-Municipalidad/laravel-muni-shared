@@ -152,6 +152,14 @@ PRIVACIDAD_DELEGADO=
 PRIVACIDAD_RETENCION_HORA=03:30
 ```
 
+`PRIVACIDAD_DELEGADO=` vacía es lo correcto mientras la Municipalidad no designe al delegado de protección de
+datos: lo designa por decreto. Hasta entonces la copia que se le entrega al titular y el RAT en JSON dicen
+«por designar» en `responsable.delegado`, y `privacidad:diagnostico` y la advertencia del RAT lo siguen
+contando como pendiente de designación por decreto (el diagnóstico no sale aprobado). Escribir
+`PRIVACIDAD_DELEGADO="por designar"` vale lo mismo que dejarla vacía: no lo da por designado. Cuando exista el
+decreto, va el nombre de la persona designada —no un correo: es una persona, no un buzón—. La regla vive en
+`Muni\Shared\Privacidad\DelegadoDeProteccion`.
+
 `PRIVACIDAD_RETENCION_HORA` es **paso obligatorio de adopción**, sin default.
 Con ella, el paquete agenda `privacidad:aplicar-retencion --ejecutar` a esa hora
 todos los días, con `withoutOverlapping()` y `onOneServer()`. Sin ella no se
