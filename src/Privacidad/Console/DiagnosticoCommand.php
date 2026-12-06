@@ -5,6 +5,7 @@ namespace Muni\Shared\Privacidad\Console;
 use Illuminate\Console\Command;
 use Muni\Shared\Privacidad\Contratos\PropagaSupresion;
 use Muni\Shared\Privacidad\Contratos\ResuelveTitularesVencidos;
+use Muni\Shared\Privacidad\DelegadoDeProteccion;
 use Muni\Shared\Privacidad\Modelos\Finalidad;
 use Muni\Shared\Privacidad\NingunTitularVencido;
 use Throwable;
@@ -116,7 +117,9 @@ class DiagnosticoCommand extends Command
             'nombre' => 'PRIVACIDAD_RESPONSABLE',
             'contacto' => 'PRIVACIDAD_CONTACTO',
             'delegado' => 'PRIVACIDAD_DELEGADO',
-        ])->filter(fn (string $var, string $clave): bool => blank(config("privacidad.responsable.{$clave}")));
+        ])->filter(fn (string $var, string $clave): bool => $clave === 'delegado'
+            ? DelegadoDeProteccion::designado(config('privacidad.responsable.delegado')) === null
+            : blank(config("privacidad.responsable.{$clave}")));
 
         if ($faltantes->isEmpty()) {
             return [];
@@ -131,14 +134,17 @@ class DiagnosticoCommand extends Command
 
         $consecuencia = match (true) {
             $faltaContacto => 'El expediente que se le entrega al titular sale con el contacto en blanco: el vecino recibe un documento que no le dice a quién dirigirse para ejercer sus derechos.',
-            $faltaSoloDelegado => 'El expediente sale sin identificar al delegado de protección de datos. La ley pide saber a QUIÉN responde el tratamiento, y designarlo es un acto del municipio: no se resuelve poniendo el mismo correo de contacto, porque es una persona y no un buzón.',
+            $faltaSoloDelegado => 'El delegado de protección de datos está pendiente de designación por decreto: la copia que se entrega al titular y el RAT en JSON dicen «'.DelegadoDeProteccion::POR_DESIGNAR.'». La ley pide saber a QUIÉN responde el tratamiento, y designarlo es un acto del municipio: no se resuelve poniendo el mismo correo de contacto, porque es una persona y no un buzón.',
             default => 'El RAT no identifica al responsable del tratamiento, que es lo primero que se pregunta ante un reclamo.',
         };
 
         return [[
             'titulo' => 'El responsable del tratamiento está incompleto: falta '.$faltantes->values()->implode(', ').'.',
             'consecuencia' => $consecuencia,
-            'arreglo' => 'Definir esas variables en el .env. Qué correo y qué persona van ahí lo decide el municipio.',
+            'arreglo' => 'Definir esas variables en el .env. Qué correo y qué persona van ahí lo decide el municipio.'
+                .($faltantes->has('delegado')
+                    ? ' El delegado lo designa la Municipalidad por decreto; escribir «'.DelegadoDeProteccion::POR_DESIGNAR.'» en PRIVACIDAD_DELEGADO no lo da por designado.'
+                    : ''),
         ]];
     }
 
