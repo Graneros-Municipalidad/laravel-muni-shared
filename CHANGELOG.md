@@ -9,6 +9,8 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+## [1.29.0] - 2026-12-11
+
 ### Seguridad
 
 - SSO (`KeycloakSsoController`), inicio de sesión: el authorize lleva `nonce` y PKCE S256. El callback canjea el
