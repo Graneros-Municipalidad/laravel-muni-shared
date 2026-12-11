@@ -48,7 +48,7 @@ class TextoInformativo extends Model
         // por medio—, con lo que el consentimiento que apunta a esa fila pasa a
         // acreditar un texto que la persona nunca leyó. La inmutabilidad de esta
         // tabla la sostienen el trigger MÁS los permisos del motor: ver el
-        // alcance en esa clase y los GRANT del spec de pendientes.
+        // alcance en esa clase y los GRANT de docs/privacidad/modulo.md.
         static::updating(function (): never {
             throw new TextoInmutable(
                 'Un texto publicado no se modifica: los consentimientos que lo apuntan '

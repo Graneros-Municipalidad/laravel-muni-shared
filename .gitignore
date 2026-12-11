@@ -1,5 +1,8 @@
 /vendor/
 /.superpowers/
+# Planes y specs de trabajo de las sesiones: son notas internas y el repositorio
+# es público.
+/docs/superpowers/
 composer.lock
 .phpunit.result.cache
 .phpunit.cache/

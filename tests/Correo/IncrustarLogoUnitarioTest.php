@@ -13,7 +13,7 @@ function emailConLogo(): Email
 {
     return (new Email)
         ->from('no-responder@municipalidadgraneros.cl')
-        ->to('vecino@example.cl')
+        ->to('vecino@example.test')
         ->subject('Aviso')
         ->html('<img src="cid:'.PlantillaInstitucional::CID.'" alt="Municipalidad de Graneros">');
 }
@@ -46,5 +46,5 @@ it('si el logo no está, el correo sigue y el aviso no lleva datos del destinata
 
     Log::shouldHaveReceived('warning')
         ->once()
-        ->withArgs(fn (string $mensaje, array $contexto = []) => ! str_contains($mensaje.json_encode($contexto), 'vecino@example.cl'));
+        ->withArgs(fn (string $mensaje, array $contexto = []) => ! str_contains($mensaje.json_encode($contexto), 'vecino@example.test'));
 });
