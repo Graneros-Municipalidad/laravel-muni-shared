@@ -7,6 +7,34 @@ hay que hacer después de actualizar, no solo qué se agregó.
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 Versionado: [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Seguridad
+
+- SSO (`KeycloakSsoController`), inicio de sesión: el authorize lleva `nonce` y PKCE S256. El callback canjea el
+  código con el `code_verifier` de la sesión y rechaza con 403 el `id_token` con otro `nonce`, con un `aud` que no
+  incluye el `client_id`, o —si está configurado `services.keycloak.issuer`— con otro `iss`.
+- SSO, back-channel logout: el `logout_token` tiene que traer `aud` con el `client_id`, el evento
+  `http://schemas.openid.net/event/backchannel-logout`, un `iat` reciente (`services.keycloak.logout_token_vigencia`,
+  300 s por defecto), ningún `nonce` y un `exp` no vencido si lo trae. Con `services.keycloak.issuer` configurado el
+  `iss` se compara exacto; antes bastaba con que terminara en `/realms/<realm>`, y un token de otro host con el
+  mismo nombre de realm pasaba esa comprobación.
+
+### Qué se rompe al subir
+
+- Nada por configuración: las dos claves nuevas son opcionales. Sin `services.keycloak.issuer`, el `iss` del logout
+  token se sigue validando por el realm, como antes, con un aviso en el log.
+- Un login que estaba a medio camino durante el despliegue (empezó antes, termina después) no tiene `nonce` ni
+  verificador en la sesión y termina como antes.
+- Una subclase que sobrescriba `redirigir()` y no guarde `sso_nonce` / `sso_code_verifier` queda sin nonce ni PKCE.
+- Los tests de un sistema que armen el `id_token` con un `aud` de otro cliente ahora reciben 403.
+
+### Qué hacer al subir
+
+- Agregar en `config/services.php`, bajo `keycloak`, `'issuer' => env('SSO_ISSUER')` y poner en el `.env` el emisor
+  exacto del realm (el `iss` de los tokens, p. ej. `https://sso.dominio/realms/municipio`). Si Keycloak se alcanza
+  por varios hosts, separarlos con coma.
+
 ## [1.28.0] - 2026-12-06
 
 Menor: sin migraciones ni configuración nueva.
