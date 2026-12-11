@@ -34,6 +34,21 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 - Agregar en `config/services.php`, bajo `keycloak`, `'issuer' => env('SSO_ISSUER')` y poner en el `.env` el emisor
   exacto del realm (el `iss` de los tokens, p. ej. `https://sso.dominio/realms/municipio`). Si Keycloak se alcanza
   por varios hosts, separarlos con coma.
+- `SECURITY.md`: cómo reportar una vulnerabilidad en privado (el reporte privado de vulnerabilidades de GitHub,
+  pestaña **Security** → **Report a vulnerability**), en vez de un issue público.
+
+### Eliminado
+
+- Las notas internas de trabajo que no corresponden a un repositorio público: `docs/superpowers/` (planes y
+  specs), `.superpowers/`, y en `docs/privacidad/` las decisiones pendientes del municipio, los hallazgos del
+  ecosistema y las dos verificaciones en vivo de discapacidad. `docs/superpowers/` queda en `.gitignore`.
+- Los `GRANT` del motor que vivían en el spec de pendientes pasan a `docs/privacidad/modulo.md`, sección «Paso de
+  adopción: los permisos del motor». Las referencias del código y de la documentación apuntan ahí.
+
+### Cambiado
+
+- Los tests usan direcciones `@example.test` y direcciones IP de documentación (RFC 5737) en vez de correos y
+  redes que podrían ser reales. Sin cambios de comportamiento.
 
 ## [1.28.0] - 2026-12-06
 

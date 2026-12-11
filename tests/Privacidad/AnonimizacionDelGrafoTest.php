@@ -237,8 +237,8 @@ beforeEach(function () {
     // anonimización queda huérfana SIN referencia de grupo, justamente porque su
     // fecha delataría el instante en que se anonimizó a la persona.
     $this->travelTo(now()->subMonths(2));
-    $historia($this->titular, $this->ip = '192.168.10.44', $this->direccion = 'Av. Freire 123');
-    $historia($this->vigente, '192.168.10.99', 'Pasaje Los Aromos 987');
+    $historia($this->titular, $this->ip = '198.51.100.44', $this->direccion = 'Av. Freire 123');
+    $historia($this->vigente, '198.51.100.99', 'Pasaje Los Aromos 987');
     $this->travelBack();
 
     $vencido = $this->titular->getKey();
@@ -494,7 +494,7 @@ it('el identificador de grupo no viaja junto al instante de la anonimización', 
     //      siempre después de que la persona existe.
     //
     // Cerrar cualquiera de las dos exige destruir el hecho auditable. Es
-    // residuo declarado en el spec de pendientes (5-ter), materia de EIPD.
+    // residuo declarado, materia de EIPD.
     $anonimizacion = now()->startOfSecond();
 
     app(AplicarRetencion::class)->ejecutar(simulacion: false);

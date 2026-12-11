@@ -421,8 +421,3 @@ el remoto.
   qué quedó fuera de la extracción y por qué.
 - [`docs/patron-panel-municipal.md`](docs/patron-panel-municipal.md) — el patrón
   de panel del ecosistema.
-- `docs/privacidad/decisiones-del-municipio.md`,
-  `docs/privacidad/hallazgos-del-ecosistema.md` y las dos verificaciones de
-  adopción en discapacidad.
-- `docs/superpowers/specs/2026-08-13-ley-21719-pendientes.md` — los huecos
-  abiertos del módulo y los `GRANT` que hay que aplicar en el motor.

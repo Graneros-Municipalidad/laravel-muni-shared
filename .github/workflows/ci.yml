@@ -15,13 +15,20 @@ permissions:
 
 jobs:
   test:
-    name: Pint + PHPStan + Pest
+    name: Pint + PHPStan + Pest (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
+    # composer.json admite `^8.3`: la suite corre en la versión mínima que el
+    # paquete promete y en la que usan los sistemas. Sin fail-fast, una versión
+    # que falla no esconde el resultado de la otra.
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
-          php-version: '8.4'
+          php-version: ${{ matrix.php }}
           coverage: none
       - run: composer install --no-progress --prefer-dist
       - name: Pint (linter)
