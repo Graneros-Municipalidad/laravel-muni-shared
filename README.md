@@ -108,6 +108,29 @@ tampoco así valida, el login se corta.
 |---|---|---|
 | `services.keycloak.permitir_id_token_sin_firma` | `false` | Puerta de escape: acepta el `id_token` **sin** firma verificada. Apagada por defecto; préndela solo a propósito, con el IdP caído, y vuelve a apagarla |
 
+### SSO: nonce, PKCE y un back-channel logout que exige el perfil completo
+
+La firma solo prueba que el token lo emitió el realm. Además:
+
+- **Inicio de sesión.** `redirigir()` manda un `nonce` y un `code_challenge`
+  PKCE (S256), y guarda el `nonce` y el verificador en la sesión. El callback
+  canjea el código con ese `code_verifier` y rechaza (403) el `id_token` cuyo
+  `nonce` no es el de la sesión, cuyo `aud` no incluye el `client_id`, o —con
+  `services.keycloak.issuer` configurado— cuyo `iss` no es exactamente ese. Una
+  sesión que empezó el login con una versión anterior (sin `nonce` ni
+  verificador en la sesión) termina como antes.
+- **Back-channel logout.** El `logout_token` tiene que traer el `aud` con el
+  `client_id`, el evento `http://schemas.openid.net/event/backchannel-logout` en
+  `events`, un `iat` reciente, ningún `nonce`, un `exp` no vencido si lo trae, y
+  el `sid`. Con `services.keycloak.issuer` configurado, el `iss` se compara
+  **exacto**; sin configurar se mantiene la comprobación anterior (que termine en
+  el realm) y queda un aviso en el log.
+
+| Clave | Por defecto | Para qué |
+|---|---|---|
+| `services.keycloak.issuer` | `null` | Emisor exacto del realm, p. ej. `https://sso.dominio/realms/municipio`. Varios separados por coma si Keycloak se alcanza por más de un host. Recomendado: sin él, el `iss` del logout token solo se valida por el realm |
+| `services.keycloak.logout_token_vigencia` | `300` | Segundos que puede tener un `logout_token` desde su `iat` |
+
 ## Qué hace el provider al instalarse
 
 `Muni\Shared\MuniSharedServiceProvider` se autodescubre y **cablea solo**, sin
@@ -398,8 +421,3 @@ el remoto.
   qué quedó fuera de la extracción y por qué.
 - [`docs/patron-panel-municipal.md`](docs/patron-panel-municipal.md) — el patrón
   de panel del ecosistema.
-- `docs/privacidad/decisiones-del-municipio.md`,
-  `docs/privacidad/hallazgos-del-ecosistema.md` y las dos verificaciones de
-  adopción en discapacidad.
-- `docs/superpowers/specs/2026-08-13-ley-21719-pendientes.md` — los huecos
-  abiertos del módulo y los `GRANT` que hay que aplicar en el motor.

@@ -37,8 +37,7 @@ class Solicitudes
      * sistemas que lo adoptan—. Lo que se elige es el lado que no entrega
      * datos de salud de un menor a quien se presenta solo. La consecuencia
      * —que un adolescente no pueda pedir su propia copia sin su representante—
-     * está anotada como pendiente en
-     * `docs/superpowers/specs/2026-08-13-ley-21719-pendientes.md`.
+     * es un límite declarado del módulo (ver `docs/privacidad/modulo.md`).
      *
      * Qué cubre esta comprobación, exactamente: el camino de este método.
      * Un adoptante que cree filas de `privacidad_solicitudes` a mano se la

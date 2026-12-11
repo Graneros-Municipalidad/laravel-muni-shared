@@ -435,7 +435,7 @@ class Bitacora
                 // por el que este registro existe, y en este ecosistema ese
                 // `personas.id` resuelve a una identidad real en el maestro de
                 // personas federado. Es residuo declarado, no defecto pendiente:
-                // va en la EIPD (ver el pendiente 5-ter del spec de pendientes).
+                // va en la EIPD.
                 //
                 // El alcance exacto, para que nadie lea de más: se cortan los
                 // punteros al titular, se suprimen las columnas de texto libre,

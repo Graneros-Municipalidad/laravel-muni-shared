@@ -8,9 +8,7 @@ Estaba dentro del README —donde además había perdido su encabezado y colgaba
 la sección de Onboarding— y ocupaba más de la mitad del archivo. Vive acá porque
 es el manual de UN módulo del paquete, no la puerta de entrada al paquete.
 
-Vuelta al [README](../../README.md). Ver también, en este mismo directorio:
-`decisiones-del-municipio.md`, `hallazgos-del-ecosistema.md` y las dos
-verificaciones de adopción en discapacidad.
+Vuelta al [README](../../README.md).
 
 Cubre el registro de actividades de tratamiento, el consentimiento por
 finalidad, los derechos ARCOP con control de plazo, la retención con supresión
@@ -310,9 +308,8 @@ olvido: la frontera fina —qué puede ejercer personalmente un adolescente, sob
 qué tipo de dato— exige una lectura de la ley y su reglamento que el paquete no
 puede zanjar por los ocho sistemas que lo adoptan, y el lado elegido es el que no
 entrega datos de salud de un menor a quien se presenta solo. La consecuencia —un
-adolescente de 17 no puede pedir su propia copia sin su representante— está
-anotada como pendiente en
-`docs/superpowers/specs/2026-08-13-ley-21719-pendientes.md`.
+adolescente de 17 no puede pedir su propia copia sin su representante— es un
+límite declarado del módulo.
 
 **Una fecha de nacimiento `null` no significa adulto**, significa que la edad no
 está acreditada, y las dos entradas la rechazan con `EdadNoAcreditada`. Es el
@@ -424,7 +421,7 @@ por defecto (`NingunTitularVencido`) nadie está vencido nunca, así que un
 sistema que no implementó el resolvedor no va a poder suprimir a nadie a
 petición. Una finalidad por función legal **sin plazo declarado no impide**: en
 el RAT ese null es ambiguo y `AplicarRetencion` ya lo lee como «no conserva a
-nadie»; está anotado en el spec de pendientes.
+nadie».
 
 ## Un bloqueo no detiene nada: el candado lo escribe el sistema adoptante
 
@@ -679,9 +676,7 @@ tampoco hay ningún maestro que haya aceptado nada.
 
 ## Límites declarados (leer antes de adoptar)
 
-Lo que el módulo **no** hace, dicho acá y no en un scratch que se borra. El
-detalle y el resto de los huecos abiertos están en
-`docs/superpowers/specs/2026-08-13-ley-21719-pendientes.md`.
+Lo que el módulo **no** hace, dicho acá y no en un scratch que se borra.
 
 - **No hace cesar ningún tratamiento.** Escribe bloqueos y los sabe consultar;
   el candado que hace que el dato deje de usarse lo escribe cada sistema
@@ -730,8 +725,7 @@ detalle y el resto de los huecos abiertos están en
   fila— y el `upsert()` de cualquiera de los otros sistemas lo **revive** con un
   `restore()` silencioso. Lo que consigue hoy el ecosistema es destrucción local
   + baja lógica reversible en el maestro. Sirve para dejar de tratar el dato acá;
-  no alcanza para certificarle una supresión a la Agencia. El detalle y qué hay
-  que arreglar en `personas-graneros` están al principio del spec de pendientes.
+  no alcanza para certificarle una supresión a la Agencia.
 - **Vale igual para la supresión a petición** (`Supresiones`), que usa el mismo
   contrato: acoger una supresión total propaga la baja al maestro con los mismos
   límites de arriba.
@@ -743,8 +737,76 @@ detalle y el resto de los huecos abiertos están en
 - **La inmutabilidad de la evidencia depende también de los permisos del motor**:
   quien tiene `DELETE` sobre `privacidad_textos` puede reescribir un texto
   publicado en su lugar y hacer que un consentimiento acredite algo que la
-  persona no leyó. Los `GRANT` que hay que aplicar están en el spec de
-  pendientes.
+  persona no leyó. Los `GRANT` que hay que aplicar están en
+  [Paso de adopción: los permisos del motor](#paso-de-adopción-los-permisos-del-motor).
+
+## Paso de adopción: los permisos del motor
+
+Un `REVOKE DELETE` sobre `privacidad_bitacora` y `privacidad_textos` **no
+funciona** contra un usuario normal de Laravel, que tiene su grant a nivel de
+base: MySQL/MariaDB no saben restar un privilegio de tabla de un grant de base
+(`ERROR 1147`). Y quien tiene `DELETE` puede reescribir una fila en su lugar con
+`REPLACE INTO`, sin que ningún trigger `BEFORE UPDATE` se dispare; `TRUNCATE` le
+alcanza a cualquiera con `DROP`.
+
+Lo que sí funciona es **no dárselo nunca**: grant de base SIN `DELETE`, y el
+`DELETE` de vuelta tabla por tabla salvo las dos de evidencia. Y el DDL en un
+usuario aparte, que no es el que atiende las peticiones. Ejecutado tal cual
+contra `mariadb:11.8` (reemplazar `muni` por la base del sistema):
+
+```sql
+-- 1. Usuario de migraciones. Tiene el DDL, y sus credenciales NO viven en el
+--    .env de la aplicación: se usan para correr `migrate` y nada más.
+CREATE USER 'muni_migrador'@'%' IDENTIFIED BY '…';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, REFERENCES, TRIGGER,
+      CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, LOCK TABLES,
+      CREATE TEMPORARY TABLES
+  ON `muni`.* TO 'muni_migrador'@'%';
+
+-- 2. Usuario de la aplicación: sin DELETE, sin DROP, sin ALTER, sin TRIGGER.
+CREATE USER 'muni_app'@'%' IDENTIFIED BY '…';
+GRANT SELECT, INSERT, UPDATE, REFERENCES, SHOW VIEW, EXECUTE, LOCK TABLES,
+      CREATE TEMPORARY TABLES
+  ON `muni`.* TO 'muni_app'@'%';
+
+-- 3. Y el DELETE de vuelta, tabla por tabla, salvo las dos de evidencia. Esta
+--    consulta imprime los GRANT que hay que correr; se pegan y se ejecutan.
+SELECT CONCAT('GRANT DELETE ON `', TABLE_SCHEMA, '`.`', TABLE_NAME,
+              '` TO ''muni_app''@''%'';')
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = 'muni' AND TABLE_TYPE = 'BASE TABLE'
+  AND TABLE_NAME NOT IN ('privacidad_bitacora', 'privacidad_textos');
+```
+
+Comprobado como `muni_app` contra ese motor, con el guardia instalado por
+`muni_migrador`:
+
+| Intento | Resultado |
+|---|---|
+| `insert into privacidad_bitacora …` | pasa (la evidencia se sigue escribiendo) |
+| `update … set user_id = null` | pasa (el barrido de anonimización sigue corriendo) |
+| `update … set evento = 'x'` | ERROR 1644 (45000), el mensaje del trigger |
+| `delete from privacidad_bitacora` | ERROR 1142: DELETE command denied |
+| `replace into privacidad_bitacora (id, …)` | ERROR 1142: DELETE command denied |
+| `truncate table privacidad_bitacora` | ERROR 1142: DROP command denied |
+| `drop trigger privacidad_bitacora_inmutable_bu` | ERROR 1142: TRIGGER command denied |
+| `delete from privacidad_solicitudes` | pasa (tiene su GRANT de tabla) |
+
+Un solo paso corregido cierra los dos huecos: el `REPLACE INTO` se cae con el
+mismo 1142 que el `DELETE`.
+
+Tres cosas que hay que saber antes de copiar esto:
+
+- **Cada tabla nueva necesita su `GRANT DELETE`.** Volver a correr la consulta
+  del punto 3 después de cada `migrate` que agregue tablas. Si falta, el
+  síntoma es un 1142 en una tabla que no tiene nada que ver con privacidad.
+- **El trigger queda con `DEFINER = 'muni_migrador'@'%'`** (lo crea la
+  migración). Funciona igual cuando escribe `muni_app` —comprobado—, pero si
+  alguien borra el usuario de migraciones, todo UPDATE sobre esas tablas empieza
+  a fallar con el 1449.
+- **El usuario de migraciones puede todo**, `DROP TABLE` incluido. Eso no se
+  cierra con permisos: se cierra con quién tiene esas credenciales y con las
+  copias de respaldo.
 
 ## Comandos
 

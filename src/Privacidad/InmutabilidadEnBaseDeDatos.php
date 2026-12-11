@@ -30,8 +30,8 @@ use InvalidArgumentException;
  *    guardia sería poroso justo contra el borrado masivo. Un guardia que rompe
  *    ocho suites y no ataja el caso grave no vale la pena: el borrado se cierra
  *    con permisos del motor —que es paso de adopción, y los GRANT exactos, ya
- *    probados contra MariaDB, están en
- *    docs/superpowers/specs/2026-08-13-ley-21719-pendientes.md— y con el guardia
+ *    probados contra MariaDB, están en docs/privacidad/modulo.md, «Paso de
+ *    adopción: los permisos del motor»— y con el guardia
  *    `deleting` del modelo, que sí cubre el camino ordinario.
  *
  *    Y hay que leer ese hueco por lo que es, porque acá decía «hueco de borrado»

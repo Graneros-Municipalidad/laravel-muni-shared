@@ -28,7 +28,7 @@ beforeEach(function (): void {
     config([
         'privacidad.sistema' => 'demo',
         'privacidad.responsable.nombre' => 'I. Municipalidad de Prueba',
-        'privacidad.responsable.contacto' => 'privacidad@example.cl',
+        'privacidad.responsable.contacto' => 'privacidad@example.test',
         'privacidad.responsable.delegado' => null,
         'privacidad.disco_evidencia' => 'local',
     ]);
@@ -71,7 +71,7 @@ it('la copia para el titular dice «por designar» mientras el delegado está pe
 
     expect($datos['responsable']['delegado'])->toBe('por designar')
         ->and($datos['responsable']['nombre'])->toBe('I. Municipalidad de Prueba')
-        ->and($datos['responsable']['contacto'])->toBe('privacidad@example.cl');
+        ->and($datos['responsable']['contacto'])->toBe('privacidad@example.test');
 
     $json = json_decode(app(ExportacionDeDatos::class)->comoJson($titular), true, flags: JSON_THROW_ON_ERROR);
     expect($json['responsable']['delegado'])->toBe('por designar');
@@ -95,7 +95,7 @@ it('el RAT en json dice «por designar» y sigue advirtiendo que el delegado est
     expect($codigo)->toBe(0)
         ->and($rat['responsable'])->toBe([
             'nombre' => 'I. Municipalidad de Prueba',
-            'contacto' => 'privacidad@example.cl',
+            'contacto' => 'privacidad@example.test',
             'delegado' => 'por designar',
         ]);
 

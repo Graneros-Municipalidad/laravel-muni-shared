@@ -115,8 +115,7 @@ it('quien nació un 29 de febrero cumple los 18 el 1 de marzo, no el 28', functi
     // Código Civil, aplicado a un plazo de años que empieza un día que el mes
     // final no tiene, admite leerse como que vence el último día de ese mes (28
     // de febrero). El módulo elige el día siguiente, que es el lado
-    // conservador: trata al titular como NNA un día más. La duda queda anotada
-    // en docs/superpowers/specs/2026-08-13-ley-21719-pendientes.md.
+    // conservador: trata al titular como NNA un día más.
     config(['app.timezone' => 'America/Santiago']);
 
     $bisiesto = new class extends PersonaDePrueba

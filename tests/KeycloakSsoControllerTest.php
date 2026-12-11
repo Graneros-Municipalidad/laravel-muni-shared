@@ -22,12 +22,12 @@ beforeEach(function () {
 });
 
 it('en modo auto deriva la base pública del host de acceso', function () {
-    $request = Request::create('http://192.168.1.50:8000/auth/sso');
+    $request = Request::create('http://192.0.2.50:8000/auth/sso');
 
     // Mismo esquema+host que la app, con el puerto de Keycloak: así el SSO sirve
     // por localhost, por LAN y por dominio sin reconfigurar.
     expect(KeycloakSsoController::publicBaseFrom($request))
-        ->toBe('http://192.168.1.50:8180');
+        ->toBe('http://192.0.2.50:8180');
 });
 
 it('respeta una base pública fija cuando no es auto', function () {
