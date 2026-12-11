@@ -39,6 +39,18 @@ use Illuminate\Support\Str;
 class KeycloakSsoController
 {
     /**
+     * Evento que todo logout token tiene que declarar en `events`
+     * (OpenID Connect Back-Channel Logout 1.0, §2.4).
+     */
+    public const EVENTO_BACKCHANNEL_LOGOUT = 'http://schemas.openid.net/event/backchannel-logout';
+
+    /**
+     * Holgura, en segundos, para un `iat` que viene levemente adelantado por la
+     * diferencia de reloj entre Keycloak y este servidor.
+     */
+    private const HOLGURA_DE_RELOJ = 60;
+
+    /**
      * Modelo de usuario del sistema que extiende esta base. Se lee de la config de
      * auth para NO acoplar el paquete al namespace `App\` de ningún sistema; un
      * sistema con otra convención puede sobrescribir este método.
@@ -121,12 +133,27 @@ class KeycloakSsoController
         $redirect = $this->redirectUri($request);
         $request->session()->put('sso_redirect', $redirect);
 
+        // `nonce` (OIDC Core 3.1.2.1): ata el id_token a ESTE flujo. El IdP lo
+        // devuelve dentro del id_token firmado y el callback lo compara con el
+        // de la sesión, así que un id_token emitido para otro login no sirve acá.
+        $nonce = Str::random(40);
+        $request->session()->put('sso_nonce', $nonce);
+
+        // PKCE S256 (RFC 7636): el `code` solo se canjea con el verificador que
+        // quedó en la sesión de este navegador. Un código interceptado o
+        // inyectado no le sirve a quien no tenga ese verificador.
+        $verificador = Str::random(64);
+        $request->session()->put('sso_code_verifier', $verificador);
+
         $params = array_filter([
             'client_id' => config('services.keycloak.client_id'),
             'response_type' => 'code',
             'scope' => 'openid email profile',
             'redirect_uri' => $redirect,
             'state' => $state,
+            'nonce' => $nonce,
+            'code_challenge' => static::desafioPkce($verificador),
+            'code_challenge_method' => 'S256',
             'prompt' => $silent ? 'none' : null,
         ]);
         $params = http_build_query($params);
@@ -160,6 +187,11 @@ class KeycloakSsoController
 
         $silent = (bool) $request->session()->pull('sso_silent');
 
+        // El nonce y el verificador PKCE son de UN solo uso: se sacan de la
+        // sesión antes de cualquier salida, también la de error.
+        $nonceEsperado = $request->session()->pull('sso_nonce');
+        $verificador = $request->session()->pull('sso_code_verifier');
+
         // En modo silencioso (prompt=none), si el IdP no tenía sesión devuelve un
         // `error` (login_required): no es un fallo, solo significa "no hay SSO
         // activo"; se vuelve al login normal marcando que ya se intentó (evita bucle).
@@ -178,7 +210,7 @@ class KeycloakSsoController
         // Intercambio de código y userinfo: server-side, por la URL interna.
         $base = $this->realmUrl(config('services.keycloak.internal_base'));
 
-        $token = Http::asForm()->post($base.'/token', [
+        $parametros = [
             'grant_type' => 'authorization_code',
             'code' => $code,
             'client_id' => config('services.keycloak.client_id'),
@@ -186,12 +218,29 @@ class KeycloakSsoController
             // MISMO redirect_uri que en el authorize (guardado en sesión): OIDC exige
             // que coincidan. En modo `auto` depende del host, por eso no se recalcula.
             'redirect_uri' => $request->session()->pull('sso_redirect') ?: $this->redirectUri($request),
-        ])->throw()->json();
+        ];
+
+        // Una sesión que empezó el login con una versión anterior de esta base no
+        // tiene verificador: ese login termina como antes, sin PKCE. Toda sesión
+        // que pase por `redirigir()` desde esta versión sí lo tiene.
+        if (is_string($verificador) && $verificador !== '') {
+            $parametros['code_verifier'] = $verificador;
+        }
+
+        $token = Http::asForm()->post($base.'/token', $parametros)->throw()->json();
 
         // Las claims (email/nombre) se leen del id_token, y su FIRMA se verifica
         // contra el JWKS del realm. Si la firma no se puede verificar, el login se
         // CORTA: un id_token sin firma probada no acredita quién es el funcionario.
         $info = $this->claimsDelIdToken((string) ($token['id_token'] ?? ''));
+
+        // Firma válida no basta: el id_token tiene que ser de ESTE flujo (nonce),
+        // para ESTE cliente (aud) y del emisor configurado (iss).
+        abort_unless(
+            $this->idTokenEsDeEsteFlujo($info, $nonceEsperado),
+            403,
+            'La respuesta de la cuenta municipal no corresponde a este inicio de sesión.'
+        );
 
         $email = $info['email'] ?? null;
         abort_unless(is_string($email) && $email !== '', 422, 'La cuenta municipal no entregó un correo.');
@@ -353,13 +402,12 @@ class KeycloakSsoController
             return response('', 400);
         }
 
-        // El issuer debe pertenecer al realm esperado (no se exige el host exacto
-        // para que funcione en cualquier modo — localhost/LAN/dominio).
-        $iss = (string) ($claims['iss'] ?? '');
-        $issOk = str_ends_with($iss, '/realms/'.config('services.keycloak.realm'));
+        // Firma válida no basta: tiene que ser un logout token (OIDC Back-Channel
+        // Logout 1.0, §2.6) de este emisor y para este cliente. Si no, 400 y no
+        // se cierra nada.
         $sid = $claims['sid'] ?? null;
 
-        if (! $issOk || ! is_string($sid) || $sid === '') {
+        if (! $this->logoutTokenValido($claims) || ! is_string($sid) || $sid === '') {
             return response('', 400);
         }
 
@@ -371,6 +419,175 @@ class KeycloakSsoController
         DB::table('sso_sessions')->where('kc_sid', $sid)->delete();
 
         return response('', 200);
+    }
+
+    /**
+     * ¿Los claims de un logout token —con la firma ya verificada— corresponden a
+     * un cierre de sesión emitido para ESTE sistema? (OIDC Back-Channel Logout 1.0,
+     * §2.6). La firma solo dice que lo emitió el realm; esto dice que es un logout
+     * token, de este emisor, para este cliente y reciente.
+     *
+     * @param  array<string,mixed>  $claims
+     */
+    protected function logoutTokenValido(array $claims): bool
+    {
+        if (! $this->emisorDelLogoutTokenValido($claims['iss'] ?? null)) {
+            return false;
+        }
+
+        if (! $this->audienciaIncluyeEsteCliente($claims['aud'] ?? null)) {
+            return false;
+        }
+
+        // `events` tiene que declarar el evento de back-channel logout, y su valor
+        // es un objeto JSON (que llega acá como arreglo).
+        $eventos = $claims['events'] ?? null;
+        if (! is_array($eventos) || ! is_array($eventos[self::EVENTO_BACKCHANNEL_LOGOUT] ?? null)) {
+            return false;
+        }
+
+        // Un logout token NUNCA trae `nonce` (§2.4): si lo trae, es otro tipo de
+        // token —un id_token— presentado como si fuera un logout token.
+        if (array_key_exists('nonce', $claims)) {
+            return false;
+        }
+
+        $ahora = time();
+
+        // `iat` es obligatorio, y tiene que ser reciente: Keycloak llama a este
+        // endpoint en el momento del cierre, así que un token viejo es un token
+        // reenviado.
+        $iat = $claims['iat'] ?? null;
+        if (! is_int($iat) && ! is_float($iat)) {
+            return false;
+        }
+
+        $vigencia = config('services.keycloak.logout_token_vigencia', 300);
+        $vigencia = is_numeric($vigencia) ? (int) $vigencia : 300;
+
+        if ($iat < $ahora - $vigencia || $iat > $ahora + self::HOLGURA_DE_RELOJ) {
+            return false;
+        }
+
+        // `exp` es opcional en un logout token; si viene, no puede estar vencido.
+        if (array_key_exists('exp', $claims)) {
+            $exp = $claims['exp'];
+            if ((! is_int($exp) && ! is_float($exp)) || $exp <= $ahora) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * El emisor del logout token.
+     *
+     * Con `services.keycloak.issuer` configurado, el `iss` tiene que ser
+     * EXACTAMENTE uno de los emisores configurados. Sin configurar se conserva el
+     * comportamiento anterior —basta con que termine en el realm, para que el modo
+     * `auto` siga funcionando por localhost, LAN o dominio— y se deja un aviso en
+     * el log: configurarlo es el paso de adopción.
+     */
+    protected function emisorDelLogoutTokenValido(mixed $iss): bool
+    {
+        if (! is_string($iss) || $iss === '') {
+            return false;
+        }
+
+        $emisores = $this->emisoresConfigurados();
+
+        if ($emisores !== []) {
+            return in_array($iss, $emisores, true);
+        }
+
+        Log::warning('SSO: services.keycloak.issuer no está configurado; el emisor del logout token se valida solo por el realm. Configurar el emisor exacto.');
+
+        $realm = config('services.keycloak.realm');
+
+        return is_string($realm) && $realm !== '' && str_ends_with($iss, '/realms/'.$realm);
+    }
+
+    /**
+     * ¿El id_token (firma ya verificada) es de ESTE inicio de sesión?
+     *
+     * - `nonce`: tiene que ser el que `redirigir()` guardó en la sesión. Una sesión
+     *   que empezó el login con una versión anterior de esta base no tiene nonce, y
+     *   ese login termina como antes.
+     * - `aud`: Keycloak lo pone siempre; si viene, tiene que incluir este cliente
+     *   (un id_token emitido para otro sistema del realm no sirve acá).
+     * - `iss`: con `services.keycloak.issuer` configurado, exactamente ese.
+     *
+     * @param  array<string,mixed>  $info
+     */
+    protected function idTokenEsDeEsteFlujo(array $info, mixed $nonceEsperado): bool
+    {
+        if (is_string($nonceEsperado) && $nonceEsperado !== '') {
+            $nonce = $info['nonce'] ?? null;
+
+            if (! is_string($nonce) || ! hash_equals($nonceEsperado, $nonce)) {
+                return false;
+            }
+        }
+
+        if (array_key_exists('aud', $info) && ! $this->audienciaIncluyeEsteCliente($info['aud'])) {
+            return false;
+        }
+
+        $emisores = $this->emisoresConfigurados();
+
+        return $emisores === [] || in_array($info['iss'] ?? null, $emisores, true);
+    }
+
+    /**
+     * ¿`aud` (string o lista) incluye el client_id de este sistema?
+     */
+    protected function audienciaIncluyeEsteCliente(mixed $aud): bool
+    {
+        $cliente = config('services.keycloak.client_id');
+
+        if (! is_string($cliente) || $cliente === '') {
+            return false;
+        }
+
+        return in_array($cliente, is_array($aud) ? $aud : [$aud], true);
+    }
+
+    /**
+     * Emisores aceptados, de `services.keycloak.issuer`: uno, o varios separados
+     * por coma (o un arreglo) cuando Keycloak se alcanza por más de un host. Se
+     * comparan exactos; solo se quita la barra final del valor configurado.
+     *
+     * @return list<string>
+     */
+    protected function emisoresConfigurados(): array
+    {
+        $valor = config('services.keycloak.issuer');
+
+        $lista = match (true) {
+            is_string($valor) => explode(',', $valor),
+            is_array($valor) => $valor,
+            default => [],
+        };
+
+        $emisores = [];
+        foreach ($lista as $emisor) {
+            $emisor = is_string($emisor) ? rtrim(trim($emisor), '/') : '';
+
+            if ($emisor !== '') {
+                $emisores[] = $emisor;
+            }
+        }
+
+        return $emisores;
+    }
+
+    /**
+     * `code_challenge` S256 de PKCE (RFC 7636, §4.2): BASE64URL(SHA256(verificador)).
+     */
+    protected static function desafioPkce(string $verificador): string
+    {
+        return rtrim(strtr(base64_encode(hash('sha256', $verificador, true)), '+/', '-_'), '=');
     }
 
     /**
