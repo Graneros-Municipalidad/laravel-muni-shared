@@ -53,7 +53,7 @@ class EntradaBitacora extends Model
         // por lo tanto no dispara ningún trigger BEFORE UPDATE. O sea que la
         // inmutabilidad de esta tabla no la sostiene solo el trigger: la sostiene
         // el trigger MÁS los permisos del motor. Ver el alcance escrito en esa
-        // clase y los GRANT del spec de pendientes.
+        // clase y los GRANT de docs/privacidad/modulo.md.
         static::updating(function (): never {
             throw new BitacoraInmutable(
                 'Una entrada de bitácora no se modifica: es el registro de evidencia del tratamiento.',

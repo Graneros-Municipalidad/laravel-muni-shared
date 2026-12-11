@@ -70,8 +70,8 @@ use Muni\Shared\Privacidad\Modelos\Solicitud;
  * es registrar la solicitud en cada sistema donde el titular quiera que opere.
  * Lo que el módulo aporta es que deje de ser invisible:
  * `sistemasConBloqueoVigente()` muestra en qué otros sistemas hay una
- * suspensión vigente sobre el mismo titular. Está anotado como pendiente en
- * `docs/superpowers/specs/2026-08-13-ley-21719-pendientes.md`.
+ * suspensión vigente sobre el mismo titular. Es un límite declarado del
+ * módulo (ver `docs/privacidad/modulo.md`).
  *
  * **Compatibilidad con las filas que ya existen.** Ninguna migración hace falta:
  * `bloquear()` siempre escribió `sistema`, así que toda fila existente ya dice a

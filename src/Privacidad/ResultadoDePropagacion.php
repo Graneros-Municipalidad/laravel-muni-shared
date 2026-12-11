@@ -29,7 +29,7 @@ namespace Muni\Shared\Privacidad;
  * hechos del sistema, **nunca datos del titular**. «El maestro no está
  * configurado en este ambiente» sí; «Rocío Paredes no estaba en el maestro»
  * no. El módulo no puede comprobarlo —el texto lo escribe el adoptante— y por
- * eso queda dicho acá y anotado como residuo en el spec de pendientes.
+ * eso queda dicho acá, como residuo declarado.
  */
 final readonly class ResultadoDePropagacion
 {

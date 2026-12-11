@@ -51,7 +51,7 @@ beforeEach(function () {
 });
 
 it('al enviar, el logo viaja como adjunto inline referenciado por cid', function () {
-    Notification::route('mail', 'vecino@example.cl')->notifyNow(new AvisoAlVecino);
+    Notification::route('mail', 'vecino@example.test')->notifyNow(new AvisoAlVecino);
 
     $correos = correosEnviados();
     expect($correos)->toHaveCount(1);
@@ -72,8 +72,8 @@ it('al enviar, el logo viaja como adjunto inline referenciado por cid', function
 });
 
 it('cada envío lleva exactamente un logo', function () {
-    Notification::route('mail', 'a@example.cl')->notifyNow(new AvisoAlVecino);
-    Notification::route('mail', 'b@example.cl')->notifyNow(new AvisoAlVecino);
+    Notification::route('mail', 'a@example.test')->notifyNow(new AvisoAlVecino);
+    Notification::route('mail', 'b@example.test')->notifyNow(new AvisoAlVecino);
 
     $correos = correosEnviados();
     expect($correos)->toHaveCount(2);
@@ -82,7 +82,7 @@ it('cada envío lleva exactamente un logo', function () {
 });
 
 it('no adjunta el logo a un correo que no usa la plantilla', function () {
-    Mail::html('<p>Reporte programado</p>', fn ($m) => $m->to('jefe@example.cl')->subject('Reporte'));
+    Mail::html('<p>Reporte programado</p>', fn ($m) => $m->to('jefe@example.test')->subject('Reporte'));
 
     $email = correosEnviados()->first();
 

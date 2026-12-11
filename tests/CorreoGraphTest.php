@@ -42,7 +42,7 @@ it('el paquete registra el transporte sin que el sistema toque su config/mail.ph
 it('manda por la API y no por SMTP', function () {
     microsoftResponde();
 
-    Mail::raw('hola', fn ($m) => $m->to('alguien@ejemplo.cl')->subject('prueba'));
+    Mail::raw('hola', fn ($m) => $m->to('alguien@example.test')->subject('prueba'));
 
     Http::assertSent(fn ($p): bool => str_contains($p->url(), 'graph.microsoft.com')
         && str_contains($p->url(), 'sendMail'));
@@ -54,21 +54,21 @@ it('llega a destinatarios de fuera del municipio', function () {
     // ningún error que lo delatara.
     microsoftResponde();
 
-    Mail::raw('hola', fn ($m) => $m->to('vecino@gmail.com')->subject('prueba'));
+    Mail::raw('hola', fn ($m) => $m->to('vecino@example.test')->subject('prueba'));
 
     Http::assertSent(function ($peticion): bool {
         if (! str_contains($peticion->url(), 'sendMail')) {
             return false;
         }
 
-        return str_contains(base64_decode($peticion->body(), true) ?: '', 'vecino@gmail.com');
+        return str_contains(base64_decode($peticion->body(), true) ?: '', 'vecino@example.test');
     });
 });
 
 it('manda el mensaje completo, no solo el texto', function () {
     microsoftResponde();
 
-    Mail::raw('el cuerpo', fn ($m) => $m->to('alguien@ejemplo.cl')->subject('un asunto'));
+    Mail::raw('el cuerpo', fn ($m) => $m->to('alguien@example.test')->subject('un asunto'));
 
     $mime = '';
 
@@ -87,7 +87,7 @@ it('manda el mensaje completo, no solo el texto', function () {
 it('reaprovecha el permiso en vez de pedir uno por cada correo', function () {
     microsoftResponde();
 
-    foreach (['uno@ejemplo.cl', 'dos@ejemplo.cl', 'tres@ejemplo.cl'] as $destino) {
+    foreach (['uno@example.test', 'dos@example.test', 'tres@example.test'] as $destino) {
         Mail::raw('hola', fn ($m) => $m->to($destino)->subject('prueba'));
     }
 
@@ -112,7 +112,7 @@ it('manda igual aunque la caché no responda', function () {
     Cache::shouldReceive('get')->andThrow(new RuntimeException('redis caído'));
     Cache::shouldReceive('put')->andThrow(new RuntimeException('redis caído'));
 
-    Mail::raw('hola', fn ($m) => $m->to('alguien@ejemplo.cl')->subject('prueba'));
+    Mail::raw('hola', fn ($m) => $m->to('alguien@example.test')->subject('prueba'));
 
     Http::assertSent(fn ($p): bool => str_contains($p->url(), 'sendMail'));
 });
@@ -150,7 +150,7 @@ it('conserva el motivo real cuando Microsoft rechaza el envío', function () {
     ]);
 
     try {
-        Mail::raw('hola', fn ($m) => $m->to('alguien@ejemplo.cl')->subject('prueba'));
+        Mail::raw('hola', fn ($m) => $m->to('alguien@example.test')->subject('prueba'));
         $mensaje = '';
     } catch (Throwable $e) {
         $mensaje = $e->getMessage();
@@ -259,6 +259,6 @@ describe('modos que no sirven', function () {
     });
 
     it('no reclama nada si el correo se está escribiendo en un archivo', function () {
-        expect(ConfiguracionDeCorreo::problemas('sin-envio', 'lo-que-sea@ejemplo.cl'))->toBeEmpty();
+        expect(ConfiguracionDeCorreo::problemas('sin-envio', 'lo-que-sea@example.test'))->toBeEmpty();
     });
 });

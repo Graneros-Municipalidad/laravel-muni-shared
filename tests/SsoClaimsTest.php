@@ -25,7 +25,7 @@ it('rechaza un RUT con dígito verificador inválido', function () {
 });
 
 it('sin claims de RUT devuelve null', function () {
-    expect(SsoClaims::rutDeClaims(['email' => 'x@y.cl']))->toBeNull();
+    expect(SsoClaims::rutDeClaims(['email' => 'x@example.test']))->toBeNull();
 });
 
 it('mapea resource_access.<client>.roles a roles locales', function () {

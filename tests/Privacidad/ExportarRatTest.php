@@ -186,7 +186,7 @@ it('en json, advierte cuando el responsable del tratamiento está incompleto', f
 
 it('en json, no advierte sobre el responsable cuando nombre, contacto y delegado están completos', function () {
     config([
-        'privacidad.responsable.contacto' => 'privacidad@graneros.cl',
+        'privacidad.responsable.contacto' => 'privacidad@example.test',
         'privacidad.responsable.delegado' => 'Delegado de Protección de Datos',
     ]);
 

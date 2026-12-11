@@ -55,7 +55,7 @@ it('cuenta en singular cuando falta una sola cosa', function (): void {
     config([
         'privacidad.sistema' => 'demo',
         'privacidad.responsable.nombre' => 'Municipalidad de Prueba',
-        'privacidad.responsable.contacto' => 'privacidad@example.cl',
+        'privacidad.responsable.contacto' => 'privacidad@example.test',
         'privacidad.responsable.delegado' => 'Delegada de Prueba',
         'privacidad.disco_evidencia' => 'local',
     ]);
@@ -87,7 +87,7 @@ it('no acusa al contacto de estar en blanco cuando el que falta es el delegado',
     config([
         'privacidad.sistema' => 'demo',
         'privacidad.responsable.nombre' => 'Municipalidad de Prueba',
-        'privacidad.responsable.contacto' => 'privacidad@example.cl',
+        'privacidad.responsable.contacto' => 'privacidad@example.test',
         'privacidad.responsable.delegado' => null,
     ]);
 
@@ -112,7 +112,7 @@ it('deja de reclamar lo que el adoptante ya resolvió', function (): void {
     config([
         'privacidad.sistema' => 'demo',
         'privacidad.responsable.nombre' => 'Municipalidad de Prueba',
-        'privacidad.responsable.contacto' => 'privacidad@example.cl',
+        'privacidad.responsable.contacto' => 'privacidad@example.test',
         'privacidad.responsable.delegado' => 'Delegada de Prueba',
         'privacidad.disco_evidencia' => 'local',
     ]);

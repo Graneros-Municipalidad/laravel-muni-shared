@@ -81,7 +81,7 @@ $generarLlaves = function (): array {
 /*
  * Un id_token firmado con la llave dada.
  */
-$idToken = function (string $pemPrivada, string $correo = 'funcionario@graneros.cl'): string {
+$idToken = function (string $pemPrivada, string $correo = 'funcionario@example.test'): string {
     return JWT::encode([
         'email' => $correo,
         'email_verified' => true,
@@ -188,7 +188,7 @@ it('con la firma verificada usa las claims verificadas', function () use ($gener
     };
 
     expect($controlador->claims($idToken($publicada['pem'])))
-        ->toHaveKey('email', 'funcionario@graneros.cl');
+        ->toHaveKey('email', 'funcionario@example.test');
 });
 
 /*
