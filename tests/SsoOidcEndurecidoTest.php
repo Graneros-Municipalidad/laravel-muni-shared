@@ -218,6 +218,12 @@ it('con el emisor configurado, el id_token de otro emisor no entra', function ()
         'nonce' => 'n',
         'iss' => 'https://otro.example.test/realms/municipio',
     ], ['sso_nonce' => 'n'])->assertForbidden();
+});
+
+// Prueba aparte: Http::fake() acumula respuestas y la primera que calza gana,
+// así que un segundo callback en la misma prueba recibiría el token anterior.
+it('con el emisor configurado, el id_token de ese emisor pasa la validación del flujo', function () {
+    config(['services.keycloak.issuer' => 'https://sso.example.test/realms/municipio']);
 
     callbackConIdToken($this->pem, [
         'nonce' => 'n',
