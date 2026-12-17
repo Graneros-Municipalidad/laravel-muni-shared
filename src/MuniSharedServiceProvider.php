@@ -21,6 +21,7 @@ use Muni\Shared\Privacidad\Console\AplicarRetencionCommand;
 use Muni\Shared\Privacidad\Console\CifrarTextoLibreCommand;
 use Muni\Shared\Privacidad\Console\DiagnosticoCommand;
 use Muni\Shared\Privacidad\Console\ExportarRatCommand;
+use Muni\Shared\Privacidad\Console\RegistroTratamientoCommand;
 use Muni\Shared\Privacidad\Console\RepararAnonimizacionesCommand;
 use Muni\Shared\Privacidad\Contratos\RegistroDeEvidencia;
 use Muni\Shared\Privacidad\Contratos\ResuelveTitularesVencidos;
@@ -104,6 +105,7 @@ class MuniSharedServiceProvider extends ServiceProvider
                 CifrarTextoLibreCommand::class,
                 DiagnosticoCommand::class,
                 ExportarRatCommand::class,
+                RegistroTratamientoCommand::class,
                 RepararAnonimizacionesCommand::class,
             ]);
         }
