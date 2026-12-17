@@ -9,6 +9,23 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Añadido
+
+- Privacidad: comando `privacidad:registro`, que genera el borrador técnico del registro de actividades de
+  tratamiento en `docs/registro-tratamiento.md` desde el código (modelos, columnas cifradas, categorías sugeridas
+  por nombre de columna, finalidades de `privacidad:rat`, prunes agendados y medidas con evidencia). Lo que solo
+  el responsable puede decir queda como «POR COMPLETAR POR EL RESPONSABLE» y `--escribir` no lo pisa: regenera
+  solo los bloques entre `<!-- auto:NOMBRE:inicio/fin -->`. `--check` sale 1 si los bloques quedaron atrás del
+  código, para usarlo en el CI. El documento no cita artículos, no lleva valores de datos ni de configuración y no
+  es el registro oficial hasta su validación jurídica.
+- Claves opcionales, sin declarar en `config/privacidad.php`: `privacidad.registro.ruta` (por omisión
+  `docs/registro-tratamiento.md`), `privacidad.registro.modelos` (por omisión `[app_path('Models')]`) y
+  `privacidad.registro.consola` (por omisión `routes/console.php`).
+
+### Qué se rompe al subir
+
+- Nada: es un comando nuevo y no cambia ninguno existente.
+
 ## [1.29.0] - 2026-12-11
 
 ### Seguridad
