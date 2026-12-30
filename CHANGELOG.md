@@ -9,6 +9,15 @@ Versionado: [SemVer](https://semver.org/lang/es/).
 
 ## [Sin publicar]
 
+### Seguridad
+
+- `filament/filament` con piso `^5.12.5` en `require-dev`. El piso anterior permitía versiones afectadas por `PKSA-q7p6-368s-19tg`, `PKSA-75ty-vbr6-frrn` y `PKSA-wry4-pzwr-3r84`. `GHSA-vj32-9gpc-86v6` mantiene afectadas las versiones de Actions y Forms 5 anteriores a 5.12.5: las subidas de `ImportAction` y `RichEditor` podían exponer archivos privados y el arreglo es `27a5d005e`, que entra en `v5.12.5` y en ninguna anterior. `composer audit` no informa ese aviso porque Packagist no lo tiene.
+- El conflicto de las aplicaciones consumidoras pasa a `>=5.0 <5.12.5` y ahora cubre también `filament/actions` y `filament/forms`: son los paquetes que llevan el arreglo de `GHSA-vj32-9gpc-86v6`, así que instalar solo los componentes, sin el metapaquete, tampoco puede quedar por debajo de 5.12.5.
+- `livewire/livewire` entra en el conflicto con `>=4.0 <4.4.14`. `PKSA-knp3-g5f8-1pwv` es crítico (ejecución remota de código con componentes paginados) y Filament 5.12.5 todavía permite instalar Livewire 4.4.9: sin este tope, las aplicaciones que reciben Filament de forma transitiva podían quedar con una versión vulnerable.
+- **Qué se rompe al subir:** si tu aplicación instala Filament 5, actualizalo a 5.12.5 o superior dentro de la rama 5 junto con este paquete; si fija un rango incompatible, ajustá primero su `composer.json`. Si tu aplicación usa Livewire 4, subilo a 4.4.14 o superior en la misma actualización. Si tu aplicación fija `egulias/email-validator` por debajo de 4.0.7, subilo a 4.0.7 o superior en la misma actualización. Filament sigue siendo opcional para las aplicaciones que no lo usan, como `atencionvecino`. Si tu aplicación resuelve `symfony/html-sanitizer` en la rama 7, `masterminds/html5` tiene que subir a 2.15.1 o superior en la misma actualización.
+- `egulias/email-validator` entra en el conflicto con `<4.0.7`. En producción llega por `symfony/mailer`, y el rango del aviso (`<=4.0.5`) no dice dónde está el arreglo de verdad: el rechazo del CRLF suelto (`ca66ca0`, #443) y el arreglo del uso cuadrático de CPU con dominios Unicode largos (`e5e9c9f`, #444) solo entran en `4.0.7`. Con la `4.0.6`, que el aviso ya da por buena, la inyección de comandos SMTP y el denial of service siguen vivos.
+- `masterminds/html5` entra en el conflicto con `<2.15.1`. Llega por `symfony/html-sanitizer`, que en la rama 7 pide `masterminds/html5 ^2.7.2`: la resolución mínima instalaba la `2.13.1`, que el aviso da por buena (`GHSA-c8mh-53w2-xfxq` dice `<=2.13.0`) pero que sigue sin tope de profundidad de anidamiento. El tope (`33c964328`, `22508b6`) solo entra en `2.15.1`; el bypass de CDATA se corrige en `2.14.0`.
+
 ### Añadido
 
 - Privacidad: comando `privacidad:registro`, que genera el borrador técnico del registro de actividades de
