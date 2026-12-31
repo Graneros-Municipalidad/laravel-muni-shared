@@ -45,7 +45,9 @@
         "filament/actions": ">=5.0 <5.12.5",
         "filament/forms": ">=5.0 <5.12.5",
         "livewire/livewire": ">=4.0 <4.4.14",
-        "masterminds/html5": "<2.15.1"
+        "masterminds/html5": "<2.15.1",
+        "nette/php-generator": "<4.2.7",
+        "openspout/openspout": "<4.33.3"
     },
     "autoload": {
         "psr-4": {
