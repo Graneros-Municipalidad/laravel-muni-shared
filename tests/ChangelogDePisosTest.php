@@ -141,23 +141,23 @@ function suelosAnunciadosSinCaret(string $linea): array
 /**
  * Si una línea habla del piso de Filament.
  *
- * Una línea sobre `filament-shield` no habla del piso de Filament: sin esta
- * excepción, la primera entrada del CHANGELOG que mencione Shield rompería la
- * prueba con un suelo que no es el suyo.
+ * Una línea que habla SOLO de `filament-shield` no habla del piso de Filament:
+ * sin esta excepción, la primera entrada del CHANGELOG que mencione Shield
+ * rompería la prueba con un suelo que no es el suyo. Pero una línea que nombra
+ * Shield y además Filament sí habla del piso de Filament: si no, una línea
+ * podría esconder «El piso sigue en `^5.10`» detrás de una mención a Shield.
  */
 function hablaDeFilament(string $linea): bool
 {
     $linea = strtolower($linea);
 
-    if (! str_contains($linea, 'filament')) {
-        return false;
-    }
-
     if (str_contains($linea, 'filament/filament')) {
         return true;
     }
 
-    return ! str_contains($linea, 'filament-shield');
+    $sinShield = str_replace(['bezhansalleh/filament-shield', 'filament-shield'], '', $linea);
+
+    return str_contains($sinShield, 'filament');
 }
 
 it('tiene una sección de próxima versión en el CHANGELOG', function () {
